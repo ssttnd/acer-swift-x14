@@ -34,10 +34,21 @@ The firmware stops the fans by itself when the temperature drops below about 40 
 | Performance | 52 °C | 60 °C |
 
 - The EC refreshes the real CPU temperature in `0x58` about every 5 seconds. FanGuard checks both sensors and reapplies the 35 °C override while conditions allow. Between checks it sleeps for 20 ms (previously 2 ms) at normal thread priority, without requesting a 1 ms Windows timer resolution. Actual intervals depend on scheduling and EC response time.
-- In short Silent-mode samples on one SFX14-72G, the polling thread used about 0.7–1.0% of total CPU before the change and 0.04–0.41% afterward. The fan log showed 0 RPM at a real CPU temperature of 60 °C one minute after restart.
 - **Safety:** the app ignores a single out-of-range reading, such as 129 or 198 °C. The EC takes over immediately at the mode's temperature limit, after two consecutive invalid readings from either sensor, or after 20 s without a fresh CPU reading. Faking resumes once valid readings put the temperature at or below the "fans off" value.
 - EC access goes through [PawnIO](https://pawnio.eu) (signed open-source driver) with its `LpcACPIEC` module, which only allows ports `0x62` and `0x66`. `install.ps1` downloads both from GitHub and checks their SHA-256 hashes.
 - Without PawnIO everything else still works; Silent then only limits the CPU.
+
+### EC timeouts and CPU usage
+
+The 20 ms polling interval alone did not prevent CPU spikes. When the EC missed a reply, the old code checked the output buffer 10,000 times per attempt. A 14-second trace recorded 12 such timeouts, each costing roughly 300 ms of CPU time.
+
+FanGuard now spins briefly for up to 32 unsuccessful checks, then sleeps for 1 ms between checks. Each input or output buffer wait has a 50 ms deadline. Windows scheduling and retries can extend the total transaction time. Reads discard at most 16 stale bytes per attempt, and a mutex timeout stops the operation before any port access.
+
+On one SFX14-72G in Silent, the polling thread used 1.34–2.47% of total CPU during spikes before the fix and 0.027–0.071% in two eight-second samples afterward. The log showed 0 RPM at 62 °C. These short samples measure CPU time. Battery savings have not been established.
+
+To update an existing checkout, run `build.ps1` before `Install.bat` so the installer uses a fresh executable. If you previously enabled FanGuard, check the scheduled task arguments after reinstalling.
+
+### Firmware limitations
 
 Things that did **not** work on this model:
 - Acer gaming WMI fan calls (`SetGamingFanBehavior` and `SetGamingFanSpeed`) return status 1.

@@ -346,14 +346,40 @@ static class Ec
         UIntPtr r;
         if (Pawn.pawnio_execute(h, "ioctl_pio_write", new ulong[] { port, v }, (UIntPtr)2, new ulong[1], (UIntPtr)0, out r) < 0) throw new Exception("pio_write");
     }
-    static void Ibf() { for (int i = 0; i < 10000; i++) { if ((In(0x66) & 2) == 0) return; Thread.SpinWait(200); } throw new Exception("IBF timeout"); }
-    static void Obf() { for (int i = 0; i < 10000; i++) { if ((In(0x66) & 1) != 0) return; Thread.SpinWait(200); } throw new Exception("OBF timeout"); }
+    // Fast path for normal EC traffic. A missing response must not busy-spin
+    // for the whole timeout. Keep the EC mutex until the transaction ends.
+    static void WaitStatus(int mask, int expected, string error)
+    {
+        long deadline = System.Diagnostics.Stopwatch.GetTimestamp() + System.Diagnostics.Stopwatch.Frequency / 20;
+        for (int i = 0; (In(0x66) & mask) != expected; i++)
+        {
+            if (System.Diagnostics.Stopwatch.GetTimestamp() >= deadline)
+                throw new TimeoutException(error);
+            if (i < 32) Thread.SpinWait(200);
+            else Thread.Sleep(1);
+        }
+    }
+    static void Ibf() { WaitStatus(2, 0, "IBF timeout"); }
+    static void Obf() { WaitStatus(1, 1, "OBF timeout"); }
+    static void EnterEc()
+    {
+        try { if (!mx.WaitOne(2000)) throw new TimeoutException("EC mutex timeout"); }
+        catch (AbandonedMutexException) { /* WaitOne transferred ownership. */ }
+    }
     public static byte Read(byte a)
     {
         for (int t = 0; ; t++)
         {
-            mx.WaitOne(2000);
-            try { while ((In(0x66) & 1) != 0) In(0x62); Ibf(); Out(0x66, 0x80); Ibf(); Out(0x62, a); Obf(); return In(0x62); }
+            EnterEc();
+            try
+            {
+                for (int i = 0; (In(0x66) & 1) != 0; i++)
+                {
+                    if (i >= 16) throw new TimeoutException("EC drain timeout");
+                    In(0x62);
+                }
+                Ibf(); Out(0x66, 0x80); Ibf(); Out(0x62, a); Obf(); return In(0x62);
+            }
             catch { if (t >= 9) throw; }
             finally { mx.ReleaseMutex(); }
             Thread.Sleep(15);
@@ -363,7 +389,7 @@ static class Ec
     {
         for (int t = 0; ; t++)
         {
-            mx.WaitOne(2000);
+            EnterEc();
             try { Ibf(); Out(0x66, 0x81); Ibf(); Out(0x62, a); Ibf(); Out(0x62, v); Ibf(); return; }
             catch { if (t >= 9) throw; }
             finally { mx.ReleaseMutex(); }
