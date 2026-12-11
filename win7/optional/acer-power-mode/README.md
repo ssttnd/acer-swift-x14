@@ -21,17 +21,20 @@ Lightweight replacement for the power-mode part of Acer Sense, written for the *
 | Balanced | on | 100% | 33 | Recommended |
 | Performance | on | 100% | 0 | Best performance |
 
-## Fans off until it gets warm (all modes)
+## Optional FanGuard (all modes)
+
+The installer leaves fan control to the firmware by default. To enable experimental FanGuard at logon, add `--fan-guard` to the arguments of the `AcerPowerMode` scheduled task and restart the task. Remove the argument and restart the task to return to firmware control. Fn+F, the tray menu and the power profiles work either way.
 
 The firmware stops the fans by itself when the temperature drops below about 40 °C. The app uses this in every mode: it keeps **35 °C** in the EC temperature registers `0x58` (CPU) and `0x59` (GPU), and the EC spins the fans down smoothly to 0 rpm. There are no start/stop clicks. Once the real temperature reaches the mode's limit, the EC cools with that mode's own curve:
 
-| Mode | Fans off up to | EC takes over at |
+| Mode | Resume override at or below | Release to firmware at or above |
 |---|---|---|
 | Silent | 62 °C | 70 °C |
 | Balanced | 57 °C | 65 °C |
 | Performance | 52 °C | 60 °C |
 
-- The EC writes the real CPU temperature into `0x58` about every 5 s. The app catches that value and re-writes 35 °C within about 2 ms.
+- The EC refreshes the real CPU temperature in `0x58` about every 5 seconds. FanGuard checks both sensors and reapplies the 35 °C override while conditions allow. Between checks it sleeps for 20 ms (previously 2 ms) at normal thread priority, without requesting a 1 ms Windows timer resolution. Actual intervals depend on scheduling and EC response time.
+- In short Silent-mode samples on one SFX14-72G, the polling thread used about 0.7–1.0% of total CPU before the change and 0.04–0.41% afterward. The fan log showed 0 RPM at a real CPU temperature of 60 °C one minute after restart.
 - **Safety:** the app ignores a single out-of-range reading, such as 129 or 198 °C. The EC takes over immediately at the mode's temperature limit, after two consecutive invalid readings from either sensor, or after 20 s without a fresh CPU reading. Faking resumes once valid readings put the temperature at or below the "fans off" value.
 - EC access goes through [PawnIO](https://pawnio.eu) (signed open-source driver) with its `LpcACPIEC` module, which only allows ports `0x62` and `0x66`. `install.ps1` downloads both from GitHub and checks their SHA-256 hashes.
 - Without PawnIO everything else still works; Silent then only limits the CPU.
@@ -70,5 +73,3 @@ Unregister-ScheduledTask AcerPowerMode -Confirm:$false
 Stop-Process -Name AcerPowerMode -Force
 Remove-Item 'C:\Program Files\AcerPowerMode','C:\ProgramData\AcerPowerMode' -Recurse -Force
 ```
-
-По умолчанию вентиляторами управляет прошивка. Режимы питания и значок в трее работают без быстрого опроса EC. Для прежнего экспериментального режима управления вентиляторами запустите `AcerPowerMode.exe --fan-guard`.

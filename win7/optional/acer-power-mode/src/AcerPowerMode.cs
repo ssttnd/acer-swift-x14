@@ -378,7 +378,7 @@ static class FanGuard
     const byte CPU_T = 0x58, GPU_T = 0x59;
     const int FakeTemperature = 35, MaxPlausibleTemperature = 110;
     public static volatile int Rpm = -1, Temp = -1;
-    [DllImport("winmm.dll")] static extern uint timeBeginPeriod(uint ms);
+    const int PollIntervalMs = 20;
     // Пороги по режимам: до «resume» вентиляторы стоят, с «release» плата охлаждает по своей кривой режима.
     static void Limits(int mode, out int release, out int resume)
     {
@@ -410,8 +410,6 @@ static class FanGuard
             // (0x58 CPU, 0x59 GPU) «35 °C» — плата плавно глушит вентилятор сама, без рывков.
             // Плата раз в ~5 с записывает туда настоящую температуру: ловим это значение и используем для защиты.
             // Защита: настоящая ≥ 70 °C или нет свежих данных > 20 с — перестаём подменять, плата видит реальную температуру.
-            timeBeginPeriod(1);
-            Thread.CurrentThread.Priority = ThreadPriority.AboveNormal;
             bool faking = false; int realCpu = 0, realGpu = 0;
             int invalidCpu = 0, invalidGpu = 0;
             var sw = System.Diagnostics.Stopwatch.StartNew(); long lastReal = 0, nextStat = 60000;
@@ -450,7 +448,7 @@ static class FanGuard
                     }
                 }
                 catch (Exception ex) { App.Log("FanGuard: " + ex.Message); faking = false; Thread.Sleep(1000); }
-                Thread.Sleep(2);
+                Thread.Sleep(PollIntervalMs);
             }
         });
         th.IsBackground = true; th.Start();
