@@ -155,6 +155,22 @@ These options are located under `HKEY_CURRENT_USER\SOFTWARE\Microsoft\Windows\Cu
 | OverrideAlpha | REG_DWORD | When set to 1, colorization alpha specified by DWM is overridden on the taskbar, start menu, and thumbnails. | **0** |
 | AlphaValue | REG_DWORD | For use alongside OverrideAlpha, to specify a 2-digit hex code for the colorization system to use. | **0x6B** |
 | UseTaskbarPinning | REG_DWORD | Determines whether taskbar pinning functionality is available to the user. When set to 0, pins will not be loaded and cannot be modified from jumplists. | **1** |
+| PatchLog | REG_DWORD | When set to 1, explorer7 writes a log of its patches to `%LOCALAPPDATA%\explorer7\patchlog.txt`. See [Patch log](#patch-log). | **1** |
+
+## Patch log
+
+explorer7 finds most of what it patches in Windows by byte pattern. Windows updates can change those bytes, in which case the patch is skipped. Each time the shell starts, the results are added to `%LOCALAPPDATA%\explorer7\patchlog.txt`, ending with a summary:
+
+| Status | Meaning |
+| ------ | ------- |
+| OK | The pattern was found once. |
+| AMBIGUOUS | The pattern was found more than once. The first match is used, which may be the wrong one. |
+| MISSING | None of the known patterns were found, so this patch is not applied. |
+| NOT NEEDED | Not found, but this Windows version doesn't need it. |
+
+If a log ends without `Startup patches finished`, explorer stopped while the patches were being applied, and the last line shows how far it got.
+
+The log contains the Windows build, explorer7 options, and the names and timestamps of the DLLs involved. It does not contain file paths or user names.
 
 ## Theme support
 

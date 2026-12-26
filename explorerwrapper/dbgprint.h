@@ -289,3 +289,6 @@ static void ChangeImportedPattern(void* dllPattern, const unsigned char* newByte
 		VirtualProtect(dllPattern, size, old, 0);
 	}
 }
+
+// Has to stay last: redirects the patching functions above through the patch log
+#include "PatchLog.h"

@@ -307,7 +307,7 @@ void HookAPIs() // largely a legacy function now
 
 		if (twinui_pcshell)
 		{
-			CTaskbandPin_CreateInstance = (CTaskbandPin_CreateInstance_t)FindPattern((uintptr_t)twinui_pcshell, "40 53 48 83 EC 20 48 8B D9 48 8D 15 ?? ?? ?? ?? B9 80 00 00 00 E8 ?? ?? ?? ?? 48 85 C0");
+			CTaskbandPin_CreateInstance = (CTaskbandPin_CreateInstance_t)FindPatternAs("CTaskbandPin_CreateInstance", (uintptr_t)twinui_pcshell, "40 53 48 83 EC 20 48 8B D9 48 8D 15 ?? ?? ?? ?? B9 80 00 00 00 E8 ?? ?? ?? ?? 48 85 C0");
 		}
 	}
 
@@ -336,7 +336,8 @@ void HookAPIs() // largely a legacy function now
 	HookLoadImageForSizeAndFont();
 
 	// Enable MinHook hooks at the end
-	MH_EnableHook(MH_ALL_HOOKS);
+	MH_STATUS enableStatus = MH_EnableHook(MH_ALL_HOOKS);
+	PatchLog_Summary(enableStatus);
 }
 
 BOOL WINAPI GetUserObjectInformationNew(HANDLE hObj, int nIndex, PVOID pvInfo, DWORD nLength, LPDWORD lpnLengthNeeded)
@@ -514,6 +515,7 @@ BOOL APIENTRY DllMain(HMODULE hModule,
 
 		// Ittr: Load user configuration from the registry, important that we do this first before applying API hooks
 		InitializeConfiguration();
+		PatchLog_Options();
 
 		// Ittr: Handle pattern byte replacement patches, usually for disabling or fixing features
 		ChangePatternImports();

@@ -114,7 +114,7 @@ void HookShell32()
 	//todo: evaluate if this is needed
 	ChangeImportedAddress(GetModuleHandle(0),"shell32.DLL", GetProcAddress(shell32, "ILIsEqual"), ILIsEqualNEW);
 
-	uintptr_t Win32PinCheck = FindPattern((uintptr_t)shell32, "41 8B E9 49 8B F0 48 8B DA 48 8B F9 48 8D 0D ?? ?? ?? ?? E8");
+	uintptr_t Win32PinCheck = FindPatternAs("Win32PinCheck", (uintptr_t)shell32, "41 8B E9 49 8B F0 48 8B DA 48 8B F9 48 8D 0D ?? ?? ?? ?? E8");
 	if (g_osVersion.BuildNumber() >= 19041 && g_osVersion.BuildNumber() < 26100)
 	{
 		if (Win32PinCheck)
@@ -131,7 +131,7 @@ void HookShell32()
 		}
 		else // Microsoft added a new signature for this in later 23H2 updates
 		{
-			uintptr_t Win32PinCheck2 = FindPattern((uintptr_t)shell32, "45 8B F1 49 8B F0 48 8B DA 48 8B F9 48 8D 0D ?? ?? ?? ?? E8");
+			uintptr_t Win32PinCheck2 = FindPatternAs("Win32PinCheck", (uintptr_t)shell32, "45 8B F1 49 8B F0 48 8B DA 48 8B F9 48 8D 0D ?? ?? ?? ?? E8");
 
 			if (Win32PinCheck2)
 			{

@@ -48,6 +48,9 @@
     <ClInclude Include="UserAssist.h">
       <Filter>Header files</Filter>
     </ClInclude>
+    <ClInclude Include="PatchLog.h">
+      <Filter>Header files</Filter>
+    </ClInclude>
     <ClInclude Include="dbgprint.h">
       <Filter>Header files</Filter>
     </ClInclude>
@@ -129,6 +132,9 @@
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="dllmain.cpp">
+      <Filter>Source code files</Filter>
+    </ClCompile>
+    <ClCompile Include="PatchLog.cpp">
       <Filter>Source code files</Filter>
     </ClCompile>
     <ClCompile Include="dbgprint.cpp">

@@ -57,8 +57,8 @@ void FixAuthUI()
 		"85 C0 ?? ?? ?? ?? ?? ?? "
 		"48 8B 8B 98 00 00 00 48 8D 93 A0 00 00 00 48 8B 01 FF 50 20";
 
-	char* pattern = (char*)FindPattern((uintptr_t)GetModuleHandle(NULL), bytes);
-	char* pattern1 = (char*)FindPattern((uintptr_t)GetModuleHandle(NULL), bytesOld);
+	char* pattern = (char*)FindPatternAs("CLogoffPane", (uintptr_t)GetModuleHandle(NULL), bytes);
+	char* pattern1 = (char*)FindPatternAs("CLogoffPane", (uintptr_t)GetModuleHandle(NULL), bytesOld);
 
 	unsigned char patch1[] = { 0x90, 0x90, 0x90, 0x90, 0x90, 0x90 };
 	SIZE_T size = sizeof(patch1);

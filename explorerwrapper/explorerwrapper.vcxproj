@@ -199,6 +199,7 @@
     <ClInclude Include="AuthUI.h" />
     <ClInclude Include="AutoPlay.h" />
     <ClInclude Include="MinhookImports.h" />
+    <ClInclude Include="PatchLog.h" />
     <ClInclude Include="PatternImports.h" />
     <ClInclude Include="RegTreeOptions.h" />
     <ClInclude Include="dbgprint.h" />
@@ -236,6 +237,7 @@
     <ClCompile Include="AuthUI.cpp" />
     <ClCompile Include="AutoPlay.cpp" />
     <ClCompile Include="OptionConfig.cpp" />
+    <ClCompile Include="PatchLog.cpp" />
     <ClCompile Include="PatternImports.cpp" />
     <ClCompile Include="RegTreeOptions.cpp" />
     <ClCompile Include="dbgprint.cpp" />
