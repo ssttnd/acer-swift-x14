@@ -9,6 +9,7 @@ Windows 10 IoT Enterprise LTSC 2021 (19044). Проверено по файла�
 - `C:\Windows\explorer.exe` — настоящий Проводник Windows 7 6.1.7600.16385 (оригинал Win10 лежит в `C:\Windows\explorer10`). Поэтому меню Пуск, панель задач, трей, часы, громкость, сеть, батарея, Alt+Tab, меню рабочего стола — от семёрки.
 - Стекло: OpenGlass. Стиль: Aero11 + SecureUxTheme.
 - Программы Win7 прямо в `System32` и `Windows`: notepad, mspaint, wordpad, StikyNot, magnify, osk, Narrator, soundrecorder, SnippingTool, psr, msconfig, Netplwiz, mblctr, UserAccountControlSettings, Utilman, DisplaySwitch, xpsrchvw, HelpPane, Media Player 12.
+- Калькулятор: `calc.exe` открывает `ms-calculator:`, а он на LTSC ведёт на `System32\win32calc.exe` — классический калькулятор Windows 7.
 - Диспетчер задач: Win7 `C:\Windows\tm.exe`, вызов `taskmgr.exe` перенаправлен через `Image File Execution Options\taskmgr.exe` → `Debugger`. Сам `System32\Taskmgr.exe` остался от Win10.
 - Курсоры: схема «Windows 7 Aero HD» (`optional/win7-cursors-hd`).
 - Windhawk, включённые моды:
@@ -89,11 +90,9 @@ Windows 10 IoT Enterprise LTSC 2021 (19044). Проверено по файла�
 
 | Что | Почему не исправлено | Что нужно |
 |---|---|---|
-| Калькулятор: `calc.exe` 10.0.19041 — заглушка, которая запускает приложение из Store; на LTSC его нет, калькулятор не открывается | нет файла Win7 | `calc.exe` + `en-US\calc.exe.mui` из Windows 7 x64 |
 | Диалог «Открыть с помощью» (OpenWith.exe, плиточный; падает на ссылках без обработчика) | классический диалог в shell32 Win10 убран | отдельная замена (мод Windhawk или своя программа) |
 | Параметры Windows и Центр обновления (SystemSettings) | в Win10 нет Win32-аналога Центра обновления | оставить; обновления на LTSC всё равно ставятся вручную |
 | Уведомления приложений (toast) | Проводник Win7 их не показывает, они пропадают | мод, превращающий toast в всплывающую подсказку трея |
 | Экран входа (LogonUI) | вид Win10, только эффекты от `win7-login-fade` | замена ресурсов LogonUI — риск не войти в систему |
 | sndvol, msinfo32, resmon, cleanmgr, dxdiag, regedit, sdclt, isoburn, MdSched, winver.exe | версии Win10, но окна классические и выглядят почти как в Win7 | по желанию — файлы из Windows 7 |
 
-Файлов Windows 7 (образа или распакованной папки) на диске нет. Если положить образ Windows 7 x64, можно взять из него калькулятор (модуль `05-Extract.ps1` умеет вытаскивать файлы из образа).
