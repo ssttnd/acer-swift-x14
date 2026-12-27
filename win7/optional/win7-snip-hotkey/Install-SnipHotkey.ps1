@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    Win+Shift+S -> new snip in the Windows 7 Snipping Tool.
+    Win+Shift+S -> snip of the frozen screen to the clipboard.
 .DESCRIPTION
     Builds SnipHotkey.exe from SnipHotkey.cs with the .NET Framework compiler that ships with
     Windows, puts it in %LOCALAPPDATA%\Win7ify\SnipHotkey, starts it and adds it to autostart
@@ -31,10 +31,10 @@ if (-not (Test-Path $csc)) { $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framewo
 if (-not (Test-Path $csc)) { throw '.NET Framework 4 compiler (csc.exe) not found.' }
 
 New-Item -ItemType Directory -Force $dir | Out-Null
-& $csc /nologo /target:winexe "/out:$exe" /r:System.Windows.Forms.dll (Join-Path $PSScriptRoot 'SnipHotkey.cs')
+& $csc /nologo /target:winexe "/out:$exe" /r:System.Windows.Forms.dll /r:System.Drawing.dll (Join-Path $PSScriptRoot 'SnipHotkey.cs')
 if ($LASTEXITCODE -ne 0) { throw "csc failed ($LASTEXITCODE)" }
 
 Set-ItemProperty $run -Name SnipHotkey -Value "`"$exe`""
 # Start it outside this console's process tree, so closing the console does not take it down.
 Invoke-CimMethod Win32_Process -MethodName Create -Arguments @{ CommandLine = "`"$exe`"" } | Out-Null
-Write-Host "SnipHotkey installed: $exe (autostart on). Win+Shift+S opens the Windows 7 Snipping Tool."
+Write-Host "SnipHotkey installed: $exe (autostart on). Win+Shift+S takes a snip to the clipboard."

@@ -1,0 +1,491 @@
+// "Get Programs" and "Windows Update" in the look of the Windows 7 Control Panel.
+// Programs come from winget, updates from the documented Windows Update Agent COM interface.
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Security.Principal;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Data;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Markup;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using Microsoft.Win32;
+
+class Prog : INotifyPropertyChanged
+{
+    string status = "";
+    public string Name { get; set; }
+    public string Id { get; set; }
+    public string Version { get; set; }
+    public string Available { get; set; }
+    public string Source { get; set; }
+    public ImageSource Icon { get; set; }
+    public string Publisher { get { return Source == "msstore" ? "Microsoft Store" : (Id ?? "").Split('.')[0]; } }
+    public string Status { get { return status; } set { status = value; if (PropertyChanged != null) PropertyChanged(this, new PropertyChangedEventArgs("Status")); } }
+    public event PropertyChangedEventHandler PropertyChanged;
+}
+
+class Upd
+{
+    public bool On { get; set; }
+    public string Title { get; set; }
+    public string Kind { get; set; }
+    public string Size { get; set; }
+    public string Id { get; set; }
+}
+
+static class Winget
+{
+    static readonly string Exe = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Microsoft\WindowsApps\winget.exe");
+    public static bool Present { get { return File.Exists(Exe); } }
+    public static bool GoodId(string id) { return id != null && Regex.IsMatch(id, @"^[A-Za-z0-9][A-Za-z0-9._+\-]*$"); }
+
+    // Runs winget without a console. Every value that comes from outside is checked with GoodId or cleaned by Quote.
+    public static Task<Tuple<int, string>> Run(string args, Action<string> line = null)
+    {
+        return Task.Run(() =>
+        {
+            var si = new ProcessStartInfo(Exe, args + " --disable-interactivity") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, StandardOutputEncoding = Encoding.UTF8 };
+            var all = new StringBuilder();
+            using (var p = Process.Start(si))
+            {
+                string s;
+                while ((s = p.StandardOutput.ReadLine()) != null)
+                {
+                    int cr = s.TrimEnd('\r').LastIndexOf('\r');
+                    if (cr >= 0) s = s.TrimEnd('\r').Substring(cr + 1);
+                    all.AppendLine(s);
+                    if (line != null && s.Trim().Length > 3) line(s.Trim());
+                }
+                p.WaitForExit();
+                return Tuple.Create(p.ExitCode, all.ToString());
+            }
+        });
+    }
+
+    public static string Quote(string s) { return "\"" + Regex.Replace(s, "[\"\\\\\\p{Cc}]", " ").Trim() + "\""; }
+
+    static int Wide(char c) { return c >= 0x1100 && (c <= 0x115F || (c >= 0x2E80 && c <= 0xA4CF) || (c >= 0xAC00 && c <= 0xD7A3) || (c >= 0xF900 && c <= 0xFAFF) || (c >= 0xFE30 && c <= 0xFE6F) || (c >= 0xFF00 && c <= 0xFF60)) ? 2 : 1; }
+    static string Cut(string s, int from, int to)
+    {
+        int w = 0; var b = new StringBuilder();
+        foreach (char c in s) { if (w >= from && w < to) b.Append(c); w += Wide(c); }
+        return b.ToString().Trim();
+    }
+
+    // winget prints a fixed-width table: a header, a line of dashes, then the rows.
+    public static List<Prog> Table(string text, string source)
+    {
+        var res = new List<Prog>(); var lines = text.Split('\n').Select(l => l.TrimEnd('\r')).ToArray();
+        int d = Array.FindIndex(lines, l => l.Length > 10 && l.All(c => c == '-'));
+        if (d < 1) return res;
+        var cols = Regex.Matches(lines[d - 1], @"\S+").Cast<Match>().Select(m => Tuple.Create(m.Value, m.Index)).ToList();
+        if (cols.Count < 3) return res;
+        for (int i = d + 1; i < lines.Length; i++)
+        {
+            var v = new Dictionary<string, string>();
+            for (int c = 0; c < cols.Count; c++) v[cols[c].Item1] = Cut(lines[i], cols[c].Item2, c + 1 < cols.Count ? cols[c + 1].Item2 : int.MaxValue);
+            string id = v[cols[1].Item1];
+            if (!GoodId(id)) continue;
+            res.Add(new Prog { Name = v[cols[0].Item1], Id = id, Version = v[cols[2].Item1], Available = v.ContainsKey("Available") ? v["Available"] : "", Source = source });
+        }
+        return res;
+    }
+}
+
+static class Native
+{
+    [StructLayout(LayoutKind.Sequential)] public struct Margins { public int L, R, T, B; }
+    [StructLayout(LayoutKind.Sequential)] public struct WtaOptions { public uint Flags, Mask; }
+    [DllImport("dwmapi.dll")] public static extern int DwmExtendFrameIntoClientArea(IntPtr h, ref Margins m);
+    [DllImport("uxtheme.dll")] public static extern int SetWindowThemeAttribute(IntPtr h, int kind, ref WtaOptions o, uint size);
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern uint SHDefExtractIconW(string file, int index, uint flags, out IntPtr large, IntPtr small, uint size);
+    [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr h);
+    public static ImageSource Icon(string file, int index, int size)
+    {
+        IntPtr h;
+        if (SHDefExtractIconW(Path.Combine(Environment.SystemDirectory, file), index, 0, out h, IntPtr.Zero, (uint)size) != 0 || h == IntPtr.Zero) return null;
+        try { var b = Imaging.CreateBitmapSourceFromHIcon(h, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions()); b.Freeze(); return b; }
+        finally { DestroyIcon(h); }
+    }
+}
+
+class Shell
+{
+    const string Key = @"Software\Win7Tools\GetPrograms";
+    readonly Window w;
+    readonly ObservableCollection<Prog> items = new ObservableCollection<Prog>();
+    readonly ImageSource small = Native.Icon("appwiz.cpl", -1500, 32), big = Native.Icon("appwiz.cpl", -1500, 96);
+    readonly List<string> past = new List<string>(), future = new List<string>();
+    readonly DispatcherTimer pick = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
+    Dictionary<string, Prog> installed = new Dictionary<string, Prog>(StringComparer.OrdinalIgnoreCase);
+    string page = ""; int turn; bool working; string web; Action uAction;
+
+    static readonly string[,] Popular = {
+        {"7-Zip","7zip.7zip"},{"Audacity","Audacity.Audacity"},{"Discord","Discord.Discord"},{"Everything","voidtools.Everything"},{"GIMP","GIMP.GIMP.3"},{"Google Chrome","Google.Chrome"},
+        {"IrfanView","IrfanSkiljan.IrfanView"},{"KeePassXC","KeePassXCTeam.KeePassXC"},{"LibreOffice","TheDocumentFoundation.LibreOffice"},{"Mozilla Firefox","Mozilla.Firefox"},
+        {"Notepad++","Notepad++.Notepad++"},{"OBS Studio","OBSProject.OBSStudio"},{"paint.net","dotPDN.PaintDotNet"},{"qBittorrent","qBittorrent.qBittorrent"},{"ShareX","ShareX.ShareX"},
+        {"Spotify","Spotify.Spotify"},{"Steam","Valve.Steam"},{"Telegram Desktop","Telegram.TelegramDesktop"},{"VLC media player","VideoLAN.VLC"} };
+
+    T F<T>(string n) where T : class { return (T)w.FindName(n); }
+    Button B(string n) { return F<Button>(n); }
+    TextBlock T(string n) { return F<TextBlock>(n); }
+    static void Show(UIElement e, bool on) { e.Visibility = on ? Visibility.Visible : Visibility.Collapsed; }
+
+    public Shell(string start)
+    {
+        using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("Main.xaml")) w = (Window)XamlReader.Load(s);
+        w.Icon = big; F<Image>("CrumbIcon").Source = small; F<Image>("DIcon").Source = big;
+        w.SourceInitialized += delegate { Glass(); };
+        F<Grid>("NavRow").MouseLeftButtonDown += (s, e) => { if (e.ClickCount == 2) w.WindowState = w.WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized; else w.DragMove(); };
+        F<ListView>("List").ItemsSource = items;
+        F<ListView>("List").SelectionChanged += delegate { pick.Stop(); pick.Start(); Buttons(); };
+        F<ListView>("List").MouseDoubleClick += delegate { if (B("BInstall").IsVisible && B("BInstall").IsEnabled) Change("install"); };
+        pick.Tick += delegate { pick.Stop(); Details(); };
+        var box = F<TextBox>("Search");
+        box.TextChanged += delegate { Show(T("SearchHint"), box.Text == ""); };
+        box.KeyDown += (s, e) => { if (e.Key == Key_.Enter) DoSearch(); };
+        On("Go", DoSearch);
+        On("Back", () => { future.Add(page); string p = past[past.Count - 1]; past.RemoveAt(past.Count - 1); Open(p, false); });
+        On("Forward", () => { past.Add(page); string p = future[future.Count - 1]; future.RemoveAt(future.Count - 1); Open(p, false); });
+        On("CpHome", () => Launch("control.exe", "")); On("CrumbRoot", () => Launch("control.exe", ""));
+        On("TGet", () => Go("get")); On("TInstalled", () => Go("installed")); On("TFeatures", () => Launch("optionalfeatures.exe", ""));
+        On("TStore", () => { string q = box.Text.Trim(); if (q == "") { MessageBox.Show(w, "Type what you are looking for in the search box, and then click Search the Microsoft Store.", "Get Programs", MessageBoxButton.OK, MessageBoxImage.Information); box.Focus(); } else Go("store:" + q); });
+        On("SeeAlso", () => Go(page.StartsWith("update") ? "get" : "update"));
+        On("SeeInstalled", () => Launch("explorer.exe", "shell:::{d450a8a1-9568-45c7-9c0e-b4f9fb4537bd}"));
+        On("BInstall", () => Change("install")); On("BUninstall", () => Change("uninstall")); On("BUpdate", () => Change("upgrade"));
+        On("BWeb", () => { if (web != null) Launch(web, ""); });
+        On("UCheck", () => { if (page != "update") Go("update"); else UpdCheck(); }); On("UHistory", () => Go("updatehistory"));
+        On("UAction", () => { if (uAction != null) uAction(); });
+        w.Closing += (s, e) => { if (working && MessageBox.Show(w, "A program is still being installed or removed. Close this window anyway?", w.Title, MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) e.Cancel = true; };
+        w.Loaded += delegate { Open(start, false); if (!start.StartsWith("update")) LoadInstalled(); };
+    }
+
+    static class Key_ { public const System.Windows.Input.Key Enter = System.Windows.Input.Key.Return; }
+    public Window Window { get { return w; } }
+    void On(string n, Action a) { B(n).Click += delegate { a(); }; }
+    void Launch(string f, string a) { try { Process.Start(new ProcessStartInfo(f, a) { UseShellExecute = true }); } catch (Exception e) { MessageBox.Show(w, e.Message, w.Title, MessageBoxButton.OK, MessageBoxImage.Error); } }
+
+    void Glass()
+    {
+        var src = (HwndSource)PresentationSource.FromVisual(w);
+        src.CompositionTarget.BackgroundColor = Colors.Transparent;
+        var m = new Native.Margins { T = (int)Math.Ceiling(38 * src.CompositionTarget.TransformToDevice.M22) };
+        if (Native.DwmExtendFrameIntoClientArea(src.Handle, ref m) != 0) w.Background = SystemColors.GradientActiveCaptionBrush;
+        var o = new Native.WtaOptions { Flags = 3, Mask = 3 }; // no caption text or icon, like Explorer
+        Native.SetWindowThemeAttribute(src.Handle, 1, ref o, 8);
+    }
+
+    void Go(string p) { if (p == page) { Open(p, false); return; } past.Add(page); future.Clear(); Open(p, false); }
+    void DoSearch() { string q = F<TextBox>("Search").Text.Trim(); Go(q == "" ? "get" : (page.StartsWith("store:") ? "store:" : "find:") + q); }
+
+    async void Open(string p, bool quiet)
+    {
+        page = p; int me = ++turn; bool upd = p.StartsWith("update");
+        B("Back").IsEnabled = past.Count > 0; B("Forward").IsEnabled = future.Count > 0;
+        Show(F<UIElement>("PagePrograms"), !upd); Show(F<UIElement>("PageUpdate"), upd);
+        Show(F<UIElement>("TasksPrograms"), !upd); Show(F<UIElement>("TasksUpdate"), upd);
+        B("SeeAlso").Content = upd ? "Get programs" : "Windows Update";
+        F<Image>("CrumbIcon").Source = upd ? Native.Icon("wucltux.dll", -1, 32) ?? small : small;
+        w.Title = T("Crumb").Text = upd ? "Windows Update" : p == "installed" ? "Installed Programs" : "Get Programs";
+        if (upd) { if (p == "updatehistory") UpdHistory(); else if (p.StartsWith("updateinstall:")) UpdInstall(p.Substring(14).Split(',')); else UpdCheck(); return; }
+
+        bool inst = p == "installed";
+        Show(B("BInstall"), !inst); Show(B("BUninstall"), inst); Show(B("BUpdate"), inst);
+        items.Clear(); T("Empty").Text = ""; Buttons(); Summary("", "");
+        if (!Winget.Present) { T("Empty").Text = "App Installer (winget) is not installed on this computer, so programs can't be listed."; return; }
+        if (p == "get")
+        {
+            T("Heading").Text = "Install a program from the Internet"; T("Sub").Text = "To install a program, select it from the list and then click Install. To find more programs, use the search box.";
+            for (int i = 0; i < Popular.GetLength(0); i++) Add(new Prog { Name = Popular[i, 0], Id = Popular[i, 1], Version = "", Source = "winget" });
+            Summary("Popular programs", items.Count + " programs"); return;
+        }
+        if (inst)
+        {
+            T("Heading").Text = "Uninstall or update a program"; T("Sub").Text = "To uninstall a program, select it from the list and then click Uninstall or Update.";
+            Busy("Looking for installed programs..."); bool ok = await LoadInstalled(); if (me != turn) return; Done();
+            foreach (var x in installed.Values.OrderBy(x => x.Name, StringComparer.CurrentCultureIgnoreCase)) Add(x);
+            if (!ok) T("Empty").Text = "The list of installed programs couldn't be read.";
+            Summary("Installed programs", items.Count + " programs, " + items.Count(x => x.Available != "") + " updates available"); return;
+        }
+        bool store = p.StartsWith("store:"); string q = p.Substring(p.IndexOf(':') + 1), srcName = store ? "msstore" : "winget";
+        F<TextBox>("Search").Text = q;
+        T("Heading").Text = store ? "Search results in the Microsoft Store" : "Search results"; T("Sub").Text = "To install a program, select it from the list and then click Install.";
+        if (store && !StoreTerms()) { T("Empty").Text = "To search the Microsoft Store, you need to accept its terms."; return; }
+        Busy("Searching for \"" + q + "\"...");
+        var r = await Winget.Run("search --query " + Winget.Quote(q) + " --source " + srcName + (store ? " --accept-source-agreements" : ""));
+        if (me != turn) return; Done();
+        foreach (var x in Winget.Table(r.Item2, srcName)) Add(x);
+        if (items.Count == 0) T("Empty").Text = r.Item1 == 0 || r.Item1 == unchecked((int)0x8A150014) ? "No programs match your search." : "The search didn't work. Check your Internet connection and try again. (" + r.Item1.ToString("X8") + ")";
+        Summary("Search results", items.Count + (items.Count == 1 ? " program" : " programs"));
+    }
+
+    void Add(Prog p) { p.Icon = small; Mark(p); items.Add(p); }
+    void Mark(Prog p)
+    {
+        Prog i; if (!installed.TryGetValue(p.Id, out i)) { p.Status = ""; return; }
+        p.Status = i.Available != "" ? "Update available: " + i.Available : "Installed";
+        if (p.Version == "") p.Version = i.Version;
+    }
+
+    Task<bool> loading;
+    Task<bool> LoadInstalled() { return loading ?? (loading = LoadCore()); }
+    async Task<bool> LoadCore()
+    {
+        try
+        {
+            if (!Winget.Present) return false;
+            var r = await Winget.Run("list --source winget");
+            if (r.Item1 != 0) return false;
+            var d = new Dictionary<string, Prog>(StringComparer.OrdinalIgnoreCase);
+            foreach (var p in Winget.Table(r.Item2, "winget")) d[p.Id] = p;
+            installed = d; foreach (var p in items) Mark(p); Buttons(); return true;
+        }
+        finally { loading = null; }
+    }
+
+    // The Store source has its own terms and sends the region; nothing is accepted before the user agrees here.
+    bool StoreTerms()
+    {
+        using (var k = Registry.CurrentUser.CreateSubKey(Key))
+        {
+            if ((k.GetValue("StoreTerms") as int?) == 1) return true;
+            var a = MessageBox.Show(w, "The Microsoft Store source has its own terms of transaction:\nhttps://aka.ms/microsoft-store-terms-of-transaction\n\nIt also needs your computer's two-letter region to work properly (for example \"US\").\n\nDo you accept these terms?", "Get Programs", MessageBoxButton.YesNo, MessageBoxImage.Question);
+            if (a != MessageBoxResult.Yes) return false;
+            k.SetValue("StoreTerms", 1, RegistryValueKind.DWord); return true;
+        }
+    }
+
+    Prog Sel { get { return F<ListView>("List").SelectedItem as Prog; } }
+    void Buttons()
+    {
+        var p = Sel; bool has = p != null && installed.ContainsKey(p.Id);
+        B("BInstall").IsEnabled = p != null && !has && !working; B("BUninstall").IsEnabled = p != null && !working;
+        B("BUpdate").IsEnabled = p != null && has && installed[p.Id].Available != "" && !working; web = null; B("BWeb").IsEnabled = false;
+    }
+    void Summary(string a, string b) { if (Sel == null) { T("DName").Text = a; T("DInfo").Text = b; T("DText").Text = ""; } }
+    void Busy(string s) { T("DName").Text = s; T("DInfo").Text = T("DText").Text = ""; Show(F<UIElement>("Busy"), true); }
+    void Done() { Show(F<UIElement>("Busy"), working); }
+
+    static string Field(string text, string name) { var m = Regex.Match(text, @"(?m)^\s*" + Regex.Escape(name) + @": (.+?)\r?$"); return m.Success ? m.Groups[1].Value.Trim() : ""; }
+    async Task<string> Info(Prog p) { return (await Winget.Run("show --id " + p.Id + " -e --source " + p.Source + (p.Source == "msstore" ? " --accept-source-agreements" : ""))).Item2; }
+    async void Details()
+    {
+        var p = Sel; if (p == null || working) return;
+        T("DName").Text = p.Name; T("DInfo").Text = "Loading details..."; T("DText").Text = "";
+        string t = await Info(p); if (Sel != p || working) return;
+        var bits = new[] { Field(t, "Publisher"), Field(t, "Version") == "" ? "" : "Version " + Field(t, "Version"), Field(t, "License") }.Where(s => s != "");
+        T("DInfo").Text = string.Join("   |   ", bits);
+        var m = Regex.Match(t, @"(?ms)^Description:(.*?)(?=^\S)");
+        T("DText").Text = Regex.Replace(m.Groups[1].Value, @"\s+", " ").Trim();
+        string h = Field(t, "Homepage"); if (h == "") h = Field(t, "Publisher Url");
+        Uri u; web = Uri.TryCreate(h, UriKind.Absolute, out u) && (u.Scheme == "https" || u.Scheme == "http") ? u.AbsoluteUri : null; B("BWeb").IsEnabled = web != null;
+    }
+
+    async void Change(string verb)
+    {
+        var p = Sel; if (p == null || working) return;
+        string extra = "", ask, title = verb == "install" ? "Install a program" : verb == "upgrade" ? "Update a program" : "Uninstall a program";
+        working = true; Buttons();
+        try
+        {
+            if (verb == "uninstall") ask = "Are you sure you want to uninstall " + p.Name + " from your computer?";
+            else
+            {
+                Busy("Getting information about " + p.Name + "..."); string t = await Info(p);
+                string lic = Field(t, "License"), licUrl = Field(t, "License Url"), from = Field(t, "Installer Url"); Uri u;
+                ask = "Do you want to " + (verb == "install" ? "install " : "update ") + p.Name + "?\n\nPublisher: " + Field(t, "Publisher") + "\nVersion: " + Field(t, "Version") + (Uri.TryCreate(from, UriKind.Absolute, out u) ? "\nDownloaded from: " + u.Host : "")
+                    + "\nLicense: " + (lic == "" ? "not stated" : lic) + (licUrl == "" ? "" : "\n" + licUrl) + "\n\nBy clicking Yes, you accept the license terms of this program.";
+                extra = " --accept-package-agreements";
+            }
+            if (MessageBox.Show(w, ask, title, MessageBoxButton.YesNo, verb == "uninstall" ? MessageBoxImage.Warning : MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+            if (p.Source == "msstore") extra += " --accept-source-agreements";
+            Busy((verb == "install" ? "Installing " : verb == "upgrade" ? "Updating " : "Uninstalling ") + p.Name + "..."); T("DText").Text = "Windows might ask for your permission.";
+            string last = "";
+            var r = await Winget.Run(verb + " --id " + p.Id + " -e --source " + p.Source + extra, s => { last = s; w.Dispatcher.BeginInvoke((Action)(() => T("DInfo").Text = s)); });
+            if (r.Item1 == 0) MessageBox.Show(w, p.Name + (verb == "uninstall" ? " was removed." : verb == "install" ? " was installed." : " was updated."), title, MessageBoxButton.OK, MessageBoxImage.Information);
+            else MessageBox.Show(w, p.Name + " couldn't be " + (verb == "uninstall" ? "removed" : verb == "install" ? "installed" : "updated") + ".\n\n" + last + "\nError code: " + r.Item1.ToString("X8"), title, MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+        catch (Exception e) { MessageBox.Show(w, e.Message, title, MessageBoxButton.OK, MessageBoxImage.Error); }
+        finally { working = false; Done(); }
+        await LoadInstalled(); if (page == "installed") Open(page, false); else { Buttons(); Details(); }
+    }
+
+    // ---- Windows Update ----
+    static Task<X> Sta<X>(Func<X> f)
+    {
+        var t = new TaskCompletionSource<X>();
+        var th = new Thread(() => { try { t.SetResult(f()); } catch (Exception e) { t.SetException(e); } }) { IsBackground = true };
+        th.SetApartmentState(ApartmentState.STA); th.Start(); return t.Task;
+    }
+    static dynamic Com(string id) { return Activator.CreateInstance(Type.GetTypeFromProgID(id)); }
+    static bool Admin { get { return new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator); } }
+
+    void Box(string kind, string title, string text, string button, Action a, bool? busy = null)
+    {
+        F<Border>("UStripe").Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(kind == "red" ? "#C80000" : kind == "yellow" ? "#F2B100" : kind == "green" ? "#1E8E1E" : "#4A86C5"));
+        F<Image>("UIcon").Source = Native.Icon("imageres.dll", kind == "red" ? -105 : kind == "yellow" ? -107 : kind == "green" ? -106 : -1401, 96) ?? Native.Icon("imageres.dll", -78, 96);
+        T("UTitle").Text = title; T("UText").Text = text; Show(T("UText"), text != "");
+        B("UAction").Content = button; Show(B("UAction"), button != null); uAction = a;
+        var pb = F<ProgressBar>("UBusy"); Show(pb, busy != null); pb.IsIndeterminate = busy == true; B("UCheck").IsEnabled = busy == null;
+    }
+
+    void Columns(bool check, params object[] c)
+    {
+        var g = (GridView)F<ListView>("UList").View; g.Columns.Clear();
+        if (check)
+        {
+            var f = new FrameworkElementFactory(typeof(CheckBox)); f.SetBinding(CheckBox.IsCheckedProperty, new Binding("On") { Mode = BindingMode.TwoWay }); f.SetBinding(System.Windows.Automation.AutomationProperties.NameProperty, new Binding("Title"));
+            g.Columns.Add(new GridViewColumn { Width = 30, CellTemplate = new DataTemplate { VisualTree = f } });
+        }
+        for (int i = 0; i < c.Length; i += 3) g.Columns.Add(new GridViewColumn { Header = c[i], DisplayMemberBinding = new Binding((string)c[i + 1]), Width = Convert.ToDouble(c[i + 2]) });
+    }
+
+    static string When(object o) { try { var d = DateTime.SpecifyKind(Convert.ToDateTime(o), DateTimeKind.Utc).ToLocalTime(); return d.Year < 2001 ? "Never" : (d.Date == DateTime.Today ? "Today at " : d.ToShortDateString() + " at ") + d.ToShortTimeString(); } catch { return "Never"; } }
+    async void Facts()
+    {
+        try { T("UFacts").Text = await Sta(() => { dynamic r = Com("Microsoft.Update.AutoUpdate").Results; return When(r.LastSearchSuccessDate) + "\n" + When(r.LastInstallationSuccessDate) + (MicrosoftUpdate() ? "\nFor Windows and other products from Microsoft Update" : "\nFor Windows only"); }); } catch { T("UFacts").Text = ""; }
+    }
+
+    static bool MicrosoftUpdate()
+    {
+        dynamic l = Com("Microsoft.Update.ServiceManager").Services;
+        for (int i = 0; i < (int)l.Count; i++)
+            if (((string)l.Item(i).ServiceID).Equals("7971f918-a847-4430-9279-4a52d1efe18d", StringComparison.OrdinalIgnoreCase) && (bool)l.Item(i).IsRegisteredWithAU) return true;
+        return false;
+    }
+
+    static List<Upd> Search()
+    {
+        dynamic found = Com("Microsoft.Update.Session").CreateUpdateSearcher().Search("IsInstalled=0 and IsHidden=0"); var res = new List<Upd>();
+        for (int i = 0; i < (int)found.Updates.Count; i++)
+        {
+            dynamic u = found.Updates.Item(i); double mb = Convert.ToDouble(u.MaxDownloadSize) / 1048576; bool auto = (bool)u.AutoSelectOnWebSites;
+            res.Add(new Upd { On = auto, Title = (string)u.Title, Kind = (int)u.Type == 2 ? "Driver" : auto ? "Important" : "Optional", Size = mb >= 1 ? Math.Round(mb) + " MB" : "Less than 1 MB", Id = (string)u.Identity.UpdateID });
+        }
+        return res.OrderByDescending(x => x.On).ThenBy(x => x.Title).ToList();
+    }
+
+    async void UpdCheck()
+    {
+        int me = turn; Facts(); T("UHeading").Text = "Windows Update"; Show(F<UIElement>("UBox"), true); Show(F<UIElement>("UList"), false);
+        Box("blue", "Checking for updates...", "", null, null, true);
+        List<Upd> l; try { l = await Sta<List<Upd>>(Search); } catch (Exception e) { if (me == turn) Box("red", "Windows could not search for new updates", "Error: " + e.HResult.ToString("X8") + "  " + e.Message, "Try again", UpdCheck); return; }
+        if (me != turn) return; Facts();
+        if (l.Count == 0) { Box("green", "Windows is up to date", "There are no updates available for your computer.", null, null); return; }
+        int n = l.Count(x => x.On); Columns(true, "Name", "Title", 440, "Type", "Kind", 80, "Size", "Size", 110);
+        F<ListView>("UList").ItemsSource = l; Show(F<UIElement>("UList"), true);
+        Box(n > 0 ? "yellow" : "green", n == 0 ? "No important updates available" : n == 1 ? "1 important update is available" : n + " important updates are available", "Select the updates you want to install, and then click Install updates.", "Install updates", () =>
+        {
+            var ids = l.Where(x => x.On).Select(x => x.Id).ToArray();
+            if (ids.Length == 0) { MessageBox.Show(w, "Select at least one update.", w.Title, MessageBoxButton.OK, MessageBoxImage.Information); return; }
+            if (Admin) { Go("updateinstall:" + string.Join(",", ids)); return; }
+            try { Process.Start(new ProcessStartInfo(Assembly.GetExecutingAssembly().Location, "/updateinstall " + string.Join(",", ids)) { UseShellExecute = true, Verb = "runas" }); w.Close(); } catch (Win32Exception) { }
+        });
+    }
+
+    async void UpdInstall(string[] ids)
+    {
+        T("UHeading").Text = "Windows Update"; Facts(); Show(F<UIElement>("UBox"), true); Show(F<UIElement>("UList"), false);
+        if (!Admin || ids.Any(i => !Regex.IsMatch(i, @"^[0-9A-Fa-f\-]{36}$"))) { Open("update", false); return; }
+        working = true; Box("blue", "Preparing to install updates...", "", null, null, true);
+        Action<string, string> say = (a, b) => w.Dispatcher.BeginInvoke((Action)(() => Box("blue", a, b, null, null, true)));
+        Func<string, bool> eula = s => (bool)w.Dispatcher.Invoke((Func<bool>)(() => MessageBox.Show(w, s.Length > 3000 ? s.Substring(0, 3000) + "..." : s, "Do you accept the license terms?", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes));
+        try
+        {
+            var r = await Sta(() =>
+            {
+                dynamic s = Com("Microsoft.Update.Session"), found = s.CreateUpdateSearcher().Search("IsInstalled=0 and IsHidden=0"); var pickd = new List<object>();
+                for (int i = 0; i < (int)found.Updates.Count; i++)
+                {
+                    dynamic u = found.Updates.Item(i); if (!ids.Contains((string)u.Identity.UpdateID, StringComparer.OrdinalIgnoreCase)) continue;
+                    if (!(bool)u.EulaAccepted) { if (!eula((string)u.Title + "\n\n" + (string)u.EulaText)) continue; u.AcceptEula(); }
+                    pickd.Add(u);
+                }
+                int ok = 0, n = 0; bool reboot = false; var bad = new List<string>();
+                foreach (dynamic u in pickd)
+                {
+                    n++; string title = (string)u.Title, head = "Update " + n + " of " + pickd.Count; int code = 0;
+                    try
+                    {
+                        dynamic c = Com("Microsoft.Update.UpdateColl"); c.Add(u);
+                        if (!(bool)u.IsDownloaded) { say("Downloading updates...", head + ": " + title); dynamic d = s.CreateUpdateDownloader(); d.Updates = c; d.Download(); }
+                        say("Installing updates...", head + ": " + title); dynamic ins = s.CreateUpdateInstaller(); ins.Updates = c; dynamic res = ins.Install();
+                        reboot |= (bool)res.RebootRequired; if ((int)res.ResultCode == 2) { ok++; continue; } code = (int)res.GetUpdateResult(0).HResult;
+                    }
+                    catch (Exception e) { code = e.HResult; }
+                    bad.Add(title + " (error " + code.ToString("X8") + ")");
+                }
+                return Tuple.Create(ok, reboot, bad);
+            });
+            Facts(); string fail = r.Item3.Count == 0 ? "" : "\n\nNot installed:\n" + string.Join("\n", r.Item3);
+            if (r.Item2) Box("yellow", "Restart your computer to finish installing updates", "Save your files and close all programs first." + fail, "Restart now", () => { if (MessageBox.Show(w, "Restart the computer now?", w.Title, MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes) Launch("shutdown.exe", "/r /t 5"); });
+            else if (r.Item3.Count > 0) Box("red", "Some updates were not installed", r.Item1 + " installed." + fail, "Try again", () => Open("update", false));
+            else Box("green", r.Item1 == 0 ? "No updates were installed" : "The updates were successfully installed", r.Item1 + (r.Item1 == 1 ? " update" : " updates") + " installed.", null, null);
+        }
+        catch (Exception e) { Box("red", "Windows could not install the updates", "Error: " + e.HResult.ToString("X8") + "  " + e.Message, "Try again", () => Open("update", false)); }
+        finally { working = false; }
+    }
+
+    async void UpdHistory()
+    {
+        int me = turn; Facts(); T("UHeading").Text = "Review your update history"; Show(F<UIElement>("UBox"), false); B("UCheck").IsEnabled = true;
+        Columns(false, "Name", "Title", 400, "Status", "Kind", 90, "Date Installed", "Size", 140); F<ListView>("UList").ItemsSource = null; Show(F<UIElement>("UList"), true);
+        try
+        {
+            var l = await Sta(() =>
+            {
+                dynamic s = Com("Microsoft.Update.Session").CreateUpdateSearcher(); int n = Math.Min((int)s.GetTotalHistoryCount(), 200); var res = new List<Upd>(); if (n == 0) return res;
+                dynamic h = s.QueryHistory(0, n);
+                for (int i = 0; i < n; i++) { dynamic e = h.Item(i); int c = (int)e.ResultCode; if (string.IsNullOrEmpty((string)e.Title)) continue; res.Add(new Upd { Title = (string)e.Title, Kind = c == 2 || c == 3 ? "Successful" : c == 5 ? "Canceled" : "Failed", Size = When(e.Date) }); }
+                return res;
+            });
+            if (me == turn) F<ListView>("UList").ItemsSource = l;
+        }
+        catch (Exception e) { if (me == turn) MessageBox.Show(w, e.Message, w.Title, MessageBoxButton.OK, MessageBoxImage.Error); }
+    }
+}
+
+static class Program
+{
+    // ms-windows-store: links open here. Only the product ID or the search text is taken from the link.
+    static string FromLink(string link)
+    {
+        if (link.IndexOf("downloadsandupdates", StringComparison.OrdinalIgnoreCase) >= 0) return "installed";
+        var m = Regex.Match(link, @"[?&]ProductId=([A-Za-z0-9]{12,14})(?:&|$)", RegexOptions.IgnoreCase);
+        if (!m.Success) m = Regex.Match(link, @"[?&]query=([^&]+)", RegexOptions.IgnoreCase);
+        return m.Success ? "store:" + Uri.UnescapeDataString(m.Groups[1].Value.Replace('+', ' ')) : "get";
+    }
+
+    [STAThread]
+    static void Main(string[] a)
+    {
+        string start = "get";
+        if (a.Length > 0)
+        {
+            if (a[0] == "/update") start = "update";
+            else if (a[0] == "/installed") start = "installed";
+            else if (a[0] == "/search" && a.Length > 1) start = "find:" + a[1];
+            else if (a[0] == "/updateinstall" && a.Length > 1) start = "updateinstall:" + a[1];
+            else if (a[0].StartsWith("ms-windows-store:", StringComparison.OrdinalIgnoreCase)) start = FromLink(a[0]);
+        }
+        var app = new Application();
+        try { app.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/PresentationFramework.Aero, Version=4.0.0.0, Culture=neutral, PublicKeyToken=31bf3856ad364e35;component/themes/aero.normalcolor.xaml", UriKind.Relative) }); } catch { }
+        app.DispatcherUnhandledException += (s, e) => { MessageBox.Show(e.Exception.Message, "Get Programs", MessageBoxButton.OK, MessageBoxImage.Error); e.Handled = true; };
+        app.Run(new Shell(start).Window);
+    }
+}
