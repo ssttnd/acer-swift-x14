@@ -1,4 +1,4 @@
-# acer-swift-x14 — всё для Acer Swift X 14 (SFX14-72G)
+# acer-tweaks-to-7 — Acer Swift X 14 (SFX14-72G) в виде Windows 7
 
 Один репозиторий для этого ноутбука:
 
