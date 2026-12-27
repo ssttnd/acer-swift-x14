@@ -338,7 +338,8 @@ class Shell
     void Box(string kind, string title, string text, string button, Action a, bool? busy = null)
     {
         F<Border>("UStripe").Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(kind == "red" ? "#C80000" : kind == "yellow" ? "#F2B100" : kind == "green" ? "#1E8E1E" : "#4A86C5"));
-        F<Image>("UIcon").Source = Native.Icon("imageres.dll", kind == "red" ? -105 : kind == "yellow" ? -107 : kind == "green" ? -106 : -1401, 96) ?? Native.Icon("imageres.dll", -78, 96);
+        Show(F<Border>("UStripe"), kind != "blue");
+        F<Image>("UIcon").Source = kind == "blue" ? Native.Icon("wucltux.dll", -1, 96) ?? big : Native.Icon("imageres.dll", kind == "red" ? -105 : kind == "yellow" ? -107 : -106, 96);
         T("UTitle").Text = title; T("UText").Text = text; Show(T("UText"), text != "");
         B("UAction").Content = button; Show(B("UAction"), button != null); uAction = a;
         var pb = F<ProgressBar>("UBusy"); Show(pb, busy != null); pb.IsIndeterminate = busy == true; B("UCheck").IsEnabled = busy == null;
