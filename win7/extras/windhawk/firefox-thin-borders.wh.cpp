@@ -2,7 +2,7 @@
 // @id              firefox-thin-borders
 // @name            Firefox thin window borders
 // @description     Removes the wide left/right/bottom window borders Firefox 135+ keeps when it draws its own title bar (custom themes like Geckium)
-// @version         1.0.9
+// @version         1.0.10
 // @include         firefox.exe
 // @architecture    x86-64
 // @compilerOptions -luser32 -lcomctl32 -lgdi32 -luxtheme
@@ -31,11 +31,11 @@ glass area behind the tab strip (visible when the window is maximized).
 #include <commctrl.h>
 #include <uxtheme.h>
 
-// Stop Windows from drawing its own icon and title in the glass area behind
-// the tab strip (visible when the window is maximized).
+// Stop Windows from drawing its own icon, title and caption buttons in the glass
+// area behind the tab strip (visible when the window is maximized).
 static void HideSystemCaption(HWND hWnd) {
-    WTA_OPTIONS o = { WTNCA_NODRAWICON | WTNCA_NODRAWCAPTION,
-                      WTNCA_NODRAWICON | WTNCA_NODRAWCAPTION };
+    const DWORD f = WTNCA_NODRAWICON | WTNCA_NODRAWCAPTION | WTNCA_NOSYSMENU;
+    WTA_OPTIONS o = { f, f };
     SetWindowThemeAttribute(hWnd, WTA_NONCLIENT, &o, sizeof(o));
 }
 
