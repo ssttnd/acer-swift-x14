@@ -1,0 +1,4 @@
+﻿/* acer-tweaks-to-7: the omnibox dropdown is drawn as two halves (::before/::after); their
+   side shadows meet in the middle and leave a vertical line. Keep only the bottom shadow. */
+:root[geckium-thirtyseven] .urlbarView::before,
+:root[geckium-thirtyseven] .urlbarView::after { clip-path: inset(0 0 -8px 0) !important; }
