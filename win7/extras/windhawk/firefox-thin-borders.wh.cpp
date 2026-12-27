@@ -2,7 +2,7 @@
 // @id              firefox-thin-borders
 // @name            Firefox thin window borders
 // @description     Removes the wide left/right/bottom window borders Firefox 135+ keeps when it draws its own title bar (custom themes like Geckium)
-// @version         1.0.11
+// @version         1.0.15
 // @include         firefox.exe
 // @architecture    x86-64
 // @compilerOptions -luser32 -lcomctl32 -lgdi32 -luxtheme
@@ -37,6 +37,23 @@ static void HideSystemCaption(HWND hWnd) {
     const DWORD f = WTNCA_NODRAWICON | WTNCA_NODRAWCAPTION | WTNCA_NOSYSMENU;
     WTA_OPTIONS o = { f, f };
     SetWindowThemeAttribute(hWnd, WTA_NONCLIENT, &o, sizeof(o));
+}
+
+static const UINT_PTR kMaxFixTimer = 0x4642;  // 'FB'
+
+// Make Firefox recompute its non-client layout for the current window state.
+static void RecalcFrame(HWND hWnd) {
+    HideSystemCaption(hWnd);
+    SetWindowPos(hWnd, nullptr, 0, 0, 0, 0,
+                 SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER |
+                     SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+    // Firefox only re-lays out its content after a real size change, so
+    // resize the window by one pixel and back.
+    RECT w;
+    GetWindowRect(hWnd, &w);
+    const UINT f = SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER;
+    SetWindowPos(hWnd, nullptr, 0, 0, w.right - w.left, w.bottom - w.top - 1, f);
+    SetWindowPos(hWnd, nullptr, 0, 0, w.right - w.left, w.bottom - w.top, f);
 }
 
 static bool IsTargetWindow(HWND hWnd) {
@@ -307,16 +324,29 @@ static LRESULT CALLBACK SubclassProc(HWND hWnd, UINT uMsg, WPARAM wParam,
                 SetPropW(hWnd, L"FxThinBordersMaxFixed", reinterpret_cast<HANDLE>(1));
                 HideSystemCaption(hWnd);
                 PostMessageW(hWnd, WM_APP + 0x4F, 0, 0);
+                // Aero Snap (dragging to the top edge) maximizes while the
+                // move loop is still running; recalc again once it settles.
+                SetTimer(hWnd, kMaxFixTimer, 250, nullptr);
             } else if (!zoomed && done) {
                 RemovePropW(hWnd, L"FxThinBordersMaxFixed");
             }
             return res;
         }
         case WM_APP + 0x4F:
-            SetWindowPos(hWnd, nullptr, 0, 0, 0, 0,
-                         SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER |
-                             SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+            RecalcFrame(hWnd);
             return 0;
+        case WM_TIMER:
+            if (wParam == kMaxFixTimer) {
+                KillTimer(hWnd, kMaxFixTimer);
+                if (IsZoomed(hWnd)) RecalcFrame(hWnd);
+                return 0;
+            }
+            break;
+        case WM_EXITSIZEMOVE: {
+            LRESULT res = DefSubclassProc(hWnd, uMsg, wParam, lParam);
+            if (IsZoomed(hWnd)) RecalcFrame(hWnd);
+            return res;
+        }
         case WM_WINDOWPOSCHANGED: {
             LRESULT res = DefSubclassProc(hWnd, uMsg, wParam, lParam);
             UpdateShadow(hWnd);
