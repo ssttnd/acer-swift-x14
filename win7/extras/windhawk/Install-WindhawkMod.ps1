@@ -114,7 +114,7 @@ if ($null -eq (Get-ItemProperty $key -Name Disabled -ErrorAction SilentlyContinu
     New-ItemProperty $key -Name Disabled -PropertyType DWord -Value 0 | Out-Null
     New-ItemProperty $key -Name Include -PropertyType String -Value $include | Out-Null
     New-ItemProperty $key -Name Exclude -PropertyType String -Value '' | Out-Null
-    New-ItemProperty $key -Name Architecture -PropertyType String -Value ($arch ?? '') -ErrorAction SilentlyContinue | Out-Null
+    New-ItemProperty $key -Name Architecture -PropertyType String -Value $(if ($arch) { $arch } else { '' }) -ErrorAction SilentlyContinue | Out-Null
 }
 Set-ItemProperty $key -Name SettingsChangeTime -Type DWord -Value ([int]([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() -band 0x7fffffff))
 
