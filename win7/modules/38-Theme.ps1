@@ -75,6 +75,15 @@ $script:Aero11Hash        = '282477FBC38B96754101312A0D50764EDD30E019AC8188D1091
         Set-Reg $m 'HKCU:\Software\Microsoft\Windows\DWM' 'ColorizationColorBalance' 8
         Set-Reg $m 'HKCU:\Software\Microsoft\Windows\DWM' 'ColorizationAfterglowBalance' 43
         Set-Reg $m 'HKCU:\Software\Microsoft\Windows\DWM' 'ColorizationBlurBalance' 49
+
+        # Windows saves the active look to Custom.theme with SystemMode=Dark, and re-applying it
+        # (sign-in, Personalization) flips SystemUsesLightTheme back to 0: Electron apps (Claude,
+        # ChatGPT, ...) then draw white tray icons that vanish on the light Win7 tray flyout.
+        $custom = Join-Path $env:LOCALAPPDATA 'Microsoft\Windows\Themes\Custom.theme'
+        if (Test-Path $custom) {
+            $t = Get-Content $custom
+            if ($t -match '^SystemMode=Dark') { ($t -replace '^SystemMode=Dark', 'SystemMode=Light') | Set-Content $custom -Encoding Unicode; Write-Ok 'Custom.theme: SystemMode=Light' }
+        }
     }
     Undo = {
         $prev = (Get-Item 'HKCU:\Software\Win7ify' -ErrorAction SilentlyContinue | ForEach-Object { $_.GetValue('PreviousTheme') })
