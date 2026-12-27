@@ -1,0 +1,42 @@
+diff --git a/chrome/pages/apps/index.xhtml b/chrome/pages/apps/index.xhtml
+index 9c91697..bfe2a33 100644
+--- a/chrome/pages/apps/index.xhtml
++++ b/chrome/pages/apps/index.xhtml
+@@ -30,7 +30,6 @@
+ 		<script src="chrome://userchrome/content/JS/Geckium_themes.uc.js" />
+ 		<script src="chrome://userchrome/content/JS/Geckium_titlebar.uc.js" />
+ 		<script src="chrome://userchrome/content/JS/Geckium_styles.uc.js" />
+-		<script src="chrome://userchrome/content/JS/Geckium_themes.uc.js" />
+ 		<script src="chrome://userchrome/content/JS/Geckium_themesLW.uc.js" />
+ 		<script src="chrome://userchrome/content/JS/Geckium_themesChr.uc.js" />
+ 		<script src="chrome://userchrome/content/JS/Geckium_chrFlags.uc.js" />
+diff --git a/chrome/pages/newTabHome/index.xhtml b/chrome/pages/newTabHome/index.xhtml
+index e25d035..ef5e507 100644
+--- a/chrome/pages/newTabHome/index.xhtml
++++ b/chrome/pages/newTabHome/index.xhtml
+@@ -27,13 +27,11 @@
+ 		<script src="chrome://userchrome/content/JS/Geckium_themes.uc.js" />
+ 		<script src="chrome://userchrome/content/JS/Geckium_titlebar.uc.js" />
+ 		<script src="chrome://userchrome/content/JS/Geckium_styles.uc.js" />
+-		<script src="chrome://userchrome/content/JS/Geckium_themes.uc.js" />
+ 		<script src="chrome://userchrome/content/JS/Geckium_themesLW.uc.js" />
+ 		<script src="chrome://userchrome/content/JS/Geckium_themesChr.uc.js" />
+ 		<script src="chrome://userchrome/content/JS/Geckium_chrFlags.uc.js" />
+ 
+ 		<script src="chrome://userchrome/content/pages/newTabHome/scripts/recentBookmarks.js" defer="true" />
+-		<script src="chrome://userchrome/content/pages/newTabHome/scripts/bookmarksBar.js" defer="true" />
+ 		<script src="chrome://userchrome/content/pages/newTabHome/scripts/lwTheme.js" defer="true" />
+ 		<script src="chrome://userchrome/content/pages/newTabHome/scripts/syncStatus.js" defer="true" />
+ 		<script src="chrome://userchrome/content/pages/newTabHome/scripts/mainLayout.js" defer="true" />
+diff --git a/chrome/pages/newTabHomeIncognito/index.xhtml b/chrome/pages/newTabHomeIncognito/index.xhtml
+index a1582b6..6c0fd5d 100644
+--- a/chrome/pages/newTabHomeIncognito/index.xhtml
++++ b/chrome/pages/newTabHomeIncognito/index.xhtml
+@@ -27,7 +27,6 @@
+ 		<script src="chrome://userchrome/content/JS/Geckium_themes.uc.js" />
+ 		<script src="chrome://userchrome/content/JS/Geckium_titlebar.uc.js" />
+ 		<script src="chrome://userchrome/content/JS/Geckium_styles.uc.js" />
+-		<script src="chrome://userchrome/content/JS/Geckium_themes.uc.js" />
+ 		<script src="chrome://userchrome/content/JS/Geckium_themesLW.uc.js" />
+ 		<script src="chrome://userchrome/content/JS/Geckium_themesChr.uc.js" />
+ 
