@@ -2,7 +2,7 @@
 // @id              firefox-thin-borders
 // @name            Firefox thin window borders
 // @description     Removes the wide left/right/bottom window borders Firefox 135+ keeps when it draws its own title bar (custom themes like Geckium)
-// @version         1.0.15
+// @version         1.0.16
 // @include         firefox.exe
 // @architecture    x86-64
 // @compilerOptions -luser32 -lcomctl32 -lgdi32 -luxtheme
@@ -357,7 +357,27 @@ static LRESULT CALLBACK SubclassProc(HWND hWnd, UINT uMsg, WPARAM wParam,
             UpdateCorners(hWnd);
             return res;
         }
+        case WM_NCPAINT:
+            // Maximized: no non-client frame at all, nothing to paint.
+            if (IsZoomed(hWnd)) return 0;
+            break;
+        case WM_NCACTIVATE:
+            // lParam -1 keeps DefWindowProc from repainting the frame.
+            if (IsZoomed(hWnd)) return DefWindowProcW(hWnd, uMsg, wParam, -1);
+            break;
         case WM_NCCALCSIZE:
+            if (wParam && IsZoomed(hWnd)) {
+                // Maximized: the client area is exactly the monitor work area,
+                // so no part of any system frame (Aero, Basic or classic) can
+                // show around the Firefox content.
+                auto* p = reinterpret_cast<NCCALCSIZE_PARAMS*>(lParam);
+                MONITORINFO mi = { sizeof(mi) };
+                if (GetMonitorInfoW(MonitorFromWindow(hWnd, MONITOR_DEFAULTTONEAREST), &mi)) {
+                    p->rgrc[0] = mi.rcWork;
+                    return 0;
+                }
+                break;
+            }
             if (wParam && !IsZoomed(hWnd)) {
                 auto* p = reinterpret_cast<NCCALCSIZE_PARAMS*>(lParam);
                 RECT win = p->rgrc[0];
