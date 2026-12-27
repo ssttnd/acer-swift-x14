@@ -1,6 +1,10 @@
-# win11-setup — Acer Swift X 14 (SFX14-72G)
+# acer-swift-x14 — всё для Acer Swift X 14 (SFX14-72G)
 
-Чистая настройка Windows 11 после переустановки: драйверы без мусора, удаление приложений производителя, режимы Acer по Fn + F без AcerSense.
+Один репозиторий для этого ноутбука:
+
+- `scripts/` — чистая настройка Windows после переустановки: драйверы без мусора, удаление приложений производителя, режимы Acer по Fn + F без AcerSense;
+- `win7/` — Win7ify, вид и программы Windows 7 (сейчас ПК работает на Windows 10 IoT Enterprise LTSC 2021);
+- `explorer7/` — обёртка, запускающая explorer.exe из Windows 7 (бывший репозиторий explorer7-w11, перенесён с историей, лицензия GPL-3.0 в папке).
 
 Железо: Intel Core Ultra 7 155H (Meteor Lake), Intel Arc + NVIDIA RTX 4060 Laptop, Killer Wi‑Fi 6E AX1675i, Realtek audio + DTS, Synaptics touchpad.
 
