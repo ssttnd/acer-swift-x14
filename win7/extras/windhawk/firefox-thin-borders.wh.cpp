@@ -2,10 +2,10 @@
 // @id              firefox-thin-borders
 // @name            Firefox thin window borders
 // @description     Removes the wide left/right/bottom window borders Firefox 135+ keeps when it draws its own title bar (custom themes like Geckium)
-// @version         1.0.8
+// @version         1.0.9
 // @include         firefox.exe
 // @architecture    x86-64
-// @compilerOptions -luser32 -lcomctl32 -lgdi32
+// @compilerOptions -luser32 -lcomctl32 -lgdi32 -luxtheme
 // ==/WindhawkMod==
 
 // ==WindhawkModReadme==
@@ -20,12 +20,24 @@ theme they show up as thick glass strips.
 This mod makes the Firefox window content cover those borders (the same way
 Chromium does), only when Firefox draws its own title bar and the window is
 not maximized. Resizing by dragging the window edges keeps working.
+
+It also stops Windows from drawing its own window icon and title in the
+glass area behind the tab strip (visible when the window is maximized).
 */
 // ==/WindhawkModReadme==
 
 #include <windhawk_utils.h>
 #include <windows.h>
 #include <commctrl.h>
+#include <uxtheme.h>
+
+// Stop Windows from drawing its own icon and title in the glass area behind
+// the tab strip (visible when the window is maximized).
+static void HideSystemCaption(HWND hWnd) {
+    WTA_OPTIONS o = { WTNCA_NODRAWICON | WTNCA_NODRAWCAPTION,
+                      WTNCA_NODRAWICON | WTNCA_NODRAWCAPTION };
+    SetWindowThemeAttribute(hWnd, WTA_NONCLIENT, &o, sizeof(o));
+}
 
 static bool IsTargetWindow(HWND hWnd) {
     if (!hWnd || (GetWindowLongPtrW(hWnd, GWL_STYLE) & WS_CHILD)) return false;
@@ -330,6 +342,13 @@ static LRESULT CALLBACK SubclassProc(HWND hWnd, UINT uMsg, WPARAM wParam,
             return res;
         }
 
+        case WM_THEMECHANGED:
+        case WM_DWMCOMPOSITIONCHANGED: {
+            LRESULT res = DefSubclassProc(hWnd, uMsg, wParam, lParam);
+            HideSystemCaption(hWnd);
+            return res;
+        }
+
         case WM_NCDESTROY:
             DestroyShadow(hWnd);
             WindhawkUtils::RemoveWindowSubclassFromAnyThread(hWnd, SubclassProc);
@@ -340,6 +359,7 @@ static LRESULT CALLBACK SubclassProc(HWND hWnd, UINT uMsg, WPARAM wParam,
 
 static void Attach(HWND hWnd) {
     if (!IsTargetWindow(hWnd)) return;
+    HideSystemCaption(hWnd);
     if (WindhawkUtils::SetWindowSubclassFromAnyThread(hWnd, SubclassProc, 0)) {
         SetWindowPos(hWnd, nullptr, 0, 0, 0, 0,
                      SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER |
