@@ -8,7 +8,8 @@ Windows 10 IoT Enterprise LTSC 2021 (19044). Проверено по файла�
 
 - `C:\Windows\explorer.exe` — настоящий Проводник Windows 7 6.1.7600.16385 (оригинал Win10 лежит в `C:\Windows\explorer10`). Поэтому меню Пуск, панель задач, трей, часы, громкость, сеть, батарея, Alt+Tab, меню рабочего стола — от семёрки.
 - Стекло: OpenGlass. Стиль: Aero11 + SecureUxTheme.
-- Программы Win7 прямо в `System32`: notepad, mspaint, wordpad, magnify, osk, soundrecorder, SnippingTool, Utilman, DisplaySwitch, xpsrchvw, Media Player 12.
+- Программы Win7 прямо в `System32` и `Windows`: notepad, mspaint, wordpad, StikyNot, magnify, osk, Narrator, soundrecorder, SnippingTool, psr, msconfig, Netplwiz, mblctr, UserAccountControlSettings, Utilman, DisplaySwitch, xpsrchvw, HelpPane, Media Player 12.
+- Диспетчер задач: Win7 `C:\Windows\tm.exe`, вызов `taskmgr.exe` перенаправлен через `Image File Execution Options\taskmgr.exe` → `Debugger`. Сам `System32\Taskmgr.exe` остался от Win10.
 - Курсоры: схема «Windows 7 Aero HD» (`optional/win7-cursors-hd`).
 - Windhawk, включённые моды:
 
