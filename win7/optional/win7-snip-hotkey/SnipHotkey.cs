@@ -1,6 +1,6 @@
 // Win+Shift+S -> new snip in the Windows 7 Snipping Tool.
 // The Windows 10 screen-clip overlay can't start on this system (UWP activation fails with 0x87b20c15),
-// so this swallows the hotkey before Explorer sees it and opens the classic tool instead.
+// so this takes the hotkey itself and opens the classic tool instead.
 using System;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
@@ -90,6 +90,19 @@ static class SnipHotkey
         finally { Interlocked.Exchange(ref busy, 0); }
     }
 
+    [DllImport("user32.dll", SetLastError = true)] static extern bool RegisterHotKey(IntPtr h, int id, uint mods, uint vk);
+
+    class HotkeyFilter : IMessageFilter
+    {
+        public bool PreFilterMessage(ref Message m)
+        {
+            if (m.Msg != 0x312) return false; // WM_HOTKEY
+            Key(VK_MASK, false); Key(VK_MASK, true);
+            if (Interlocked.Exchange(ref busy, 1) == 0) new Thread(Snip) { IsBackground = true }.Start();
+            return true;
+        }
+    }
+
     [STAThread]
     static void Main()
     {
@@ -97,6 +110,14 @@ static class SnipHotkey
         using (new Mutex(true, @"Local\Win7Tools.SnipHotkey", out first))
         {
             if (!first) return;
+            // The Windows 7 explorer leaves Win+Shift+S unregistered, so a normal hotkey works and can't be dropped.
+            if (RegisterHotKey(IntPtr.Zero, 1, 0x400C /* Win+Shift, no repeat */, VK_S))
+            {
+                Application.AddMessageFilter(new HotkeyFilter());
+                Application.Run();
+                return;
+            }
+            // Taken (Windows 10 explorer): fall back to the keyboard hook.
             hook = SetWindowsHookEx(WH_KEYBOARD_LL, proc, GetModuleHandle(null), 0);
             if (hook == IntPtr.Zero) return;
             // Windows silently drops a low-level hook whose callback is ever slow (system under load),
