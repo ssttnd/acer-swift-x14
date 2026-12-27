@@ -122,6 +122,50 @@ static class Native
         try { var b = Imaging.CreateBitmapSourceFromHIcon(h, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions()); b.Freeze(); return b; }
         finally { DestroyIcon(h); }
     }
+
+    [StructLayout(LayoutKind.Sequential)] public struct Rect { public int L, T, R, B; }
+    [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr o);
+    [StructLayout(LayoutKind.Sequential)] struct BitmapInfo { public int Type, W, H, Stride; public short Planes, Bpp; public IntPtr Bits; }
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr LoadLibraryExW(string f, IntPtr z, uint flags);
+    [DllImport("kernel32.dll")] static extern bool FreeLibrary(IntPtr h);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr LoadImageW(IntPtr h, IntPtr name, uint type, int x, int y, uint flags);
+    [DllImport("gdi32.dll")] static extern int GetObjectW(IntPtr h, int size, ref BitmapInfo b);
+
+    // Pictures of the Explorer navigation bar are strips with equal cells in ExplorerFrame.dll.
+    public static ImageSource[] Strip(int id, int cells)
+    {
+        var res = new ImageSource[cells]; IntPtr m = LoadLibraryExW(Path.Combine(Environment.SystemDirectory, "ExplorerFrame.dll"), IntPtr.Zero, 0x22), h = m == IntPtr.Zero ? m : LoadImageW(m, (IntPtr)id, 0, 0, 0, 0x2000);
+        if (h != IntPtr.Zero)
+        {
+            var b = new BitmapInfo(); GetObjectW(h, Marshal.SizeOf(b), ref b);
+            if (b.Bpp == 32 && b.Bits != IntPtr.Zero)
+            {
+                int row = b.W * 4; var px = new byte[row * b.H]; for (int y = 0; y < b.H; y++) Marshal.Copy(IntPtr.Add(b.Bits, (b.H - 1 - y) * b.Stride), px, y * row, row); // stored bottom up
+                bool plain = false; for (int i = 0; i < px.Length && !plain; i += 4) plain = Math.Max(px[i], Math.Max(px[i + 1], px[i + 2])) > px[i + 3]; // a color above its alpha: not premultiplied
+                var all = BitmapSource.Create(b.W, b.H, 96, 96, plain ? PixelFormats.Bgra32 : PixelFormats.Pbgra32, null, px, row); int w = b.W / cells;
+                for (int i = 0; i < cells; i++) { var c = new CroppedBitmap(all, new Int32Rect(i * w, 0, w, b.H)); c.Freeze(); res[i] = c; }
+            }
+            DeleteObject(h);
+        }
+        if (m != IntPtr.Zero) FreeLibrary(m); return res;
+    }
+
+    delegate bool EnumProc(IntPtr h, IntPtr l);
+    [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc p, IntPtr l);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr h, StringBuilder s, int n);
+    [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out Rect r);
+    [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int t, uint flags);
+    [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
+    [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr h);
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);
+    public static HashSet<IntPtr> Folders()
+    {
+        var o = new HashSet<IntPtr>(); EnumProc p = (h, l) => { var c = new StringBuilder(32); GetClassNameW(h, c, 32); if (c.ToString() == "CabinetWClass") o.Add(h); return true; };
+        EnumWindows(p, IntPtr.Zero); GC.KeepAlive(p); return o;
+    }
 }
 
 class Shell
@@ -146,12 +190,15 @@ class Shell
     TextBlock T(string n) { return F<TextBlock>(n); }
     static void Show(UIElement e, bool on) { e.Visibility = on ? Visibility.Visible : Visibility.Collapsed; }
 
-    public Shell(string start)
+    const string ControlPanel = "::{26EE0668-A00A-44D7-9371-BEB064C98683}";
+
+    public Shell(string start, bool replace)
     {
         using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("Main.xaml")) w = (Window)XamlReader.Load(s);
         w.Icon = big; F<Image>("CrumbIcon").Source = small; F<Image>("DIcon").Source = big;
         w.SourceInitialized += delegate { Glass(); };
         F<Grid>("NavRow").MouseLeftButtonDown += (s, e) => { if (e.ClickCount == 2) w.WindowState = w.WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized; else w.DragMove(); };
+        Nav("Back", 1); Nav("Forward", 2); Bar(); if (replace) TakePlace();
         F<ListView>("List").ItemsSource = items;
         F<ListView>("List").SelectionChanged += delegate { pick.Stop(); pick.Start(); Buttons(); };
         F<ListView>("List").MouseDoubleClick += delegate { if (B("BInstall").IsVisible && B("BInstall").IsEnabled) Change("install"); };
@@ -162,11 +209,11 @@ class Shell
         On("Go", DoSearch);
         On("Back", () => { future.Add(page); string p = past[past.Count - 1]; past.RemoveAt(past.Count - 1); Open(p, false); });
         On("Forward", () => { past.Add(page); string p = future[future.Count - 1]; future.RemoveAt(future.Count - 1); Open(p, false); });
-        On("CpHome", () => Launch("control.exe", "")); On("CrumbRoot", () => Launch("control.exe", ""));
+        On("CpHome", () => InPlace(ControlPanel)); On("CrumbRoot", () => InPlace(ControlPanel));
         On("TGet", () => Go("get")); On("TInstalled", () => Go("installed")); On("TFeatures", () => Launch("optionalfeatures.exe", ""));
         On("TStore", () => { string q = box.Text.Trim(); if (q == "") { MessageBox.Show(w, "Type what you are looking for in the search box, and then click Search the Microsoft Store.", "Get Programs", MessageBoxButton.OK, MessageBoxImage.Information); box.Focus(); } else Go("store:" + q); });
         On("SeeAlso", () => Go(page.StartsWith("update") ? "get" : "update"));
-        On("SeeInstalled", () => Launch("explorer.exe", "shell:::{d450a8a1-9568-45c7-9c0e-b4f9fb4537bd}"));
+        On("SeeInstalled", () => InPlace("::{26EE0668-A00A-44D7-9371-BEB064C98683}\\0\\::{d450a8a1-9568-45c7-9c0e-b4f9fb4537bd}"));
         On("BInstall", () => Change("install")); On("BUninstall", () => Change("uninstall")); On("BUpdate", () => Change("upgrade"));
         On("BWeb", () => { if (web != null) Launch(web, ""); });
         On("UCheck", () => { if (page != "update") Go("update"); else UpdCheck(); }); On("UHistory", () => Go("updatehistory"));
@@ -178,14 +225,81 @@ class Shell
     static class Key_ { public const System.Windows.Input.Key Enter = System.Windows.Input.Key.Return; }
     public Window Window { get { return w; } }
     void On(string n, Action a) { B(n).Click += delegate { a(); }; }
+    // The plate under Back and Forward (with the arrow of the recent pages list), Refresh, the address arrow and the magnifier.
+    void Bar()
+    {
+        var plate = Native.Strip(589, 4); var icons = Native.Strip(323, 4); var r = B("Recent");
+        F<Image>("RefreshIcon").Source = icons[2]; F<Image>("PlacesIcon").Source = icons[3]; F<Image>("GoIcon").Source = Native.Strip(294, 2)[0];
+        Action set = () => F<Image>("NavPlate").Source = plate[!r.IsEnabled ? 0 : r.IsPressed ? 3 : r.IsMouseOver ? 2 : 1];
+        r.IsEnabledChanged += delegate { set(); }; r.MouseEnter += delegate { set(); }; r.MouseLeave += delegate { set(); };
+        DependencyPropertyDescriptor.FromProperty(System.Windows.Controls.Primitives.ButtonBase.IsPressedProperty, typeof(Button)).AddValueChanged(r, delegate { set(); }); set();
+        On("Refresh", () => { if (!working && !page.StartsWith("updateinstall")) Open(page, false); });
+        On("Places", () => Menu(B("Places"), new[] { "get", "installed", "update", "updatehistory" }.Select(p => Tuple.Create(p, p == page, (Action)(() => Go(p))))));
+        On("Recent", () =>
+        {
+            var l = past.Concat(new[] { page }).Concat(Enumerable.Reverse(future)).ToList(); int at = past.Count;
+            Menu(r, l.Select((p, i) => Tuple.Create(p, i == at, (Action)(() => { if (i == at) return; past.Clear(); past.AddRange(l.Take(i)); future.Clear(); future.AddRange(Enumerable.Reverse(l.Skip(i + 1))); Open(p, false); }))).Reverse());
+        });
+    }
+    void Menu(Button at, IEnumerable<Tuple<string, bool, Action>> l)
+    {
+        var m = new ContextMenu { PlacementTarget = at, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+        foreach (var x in l) { var a = x.Item3; var i = new MenuItem { Header = Title(x.Item1).Replace("_", "__"), IsChecked = x.Item2 }; i.Click += delegate { a(); }; m.Items.Add(i); }
+        m.IsOpen = true;
+    }
+    static string Title(string p)
+    {
+        return p.StartsWith("cp:") ? "Control Panel" : p == "installed" ? "Installed Programs" : p == "updatehistory" ? "Update History" : p.StartsWith("update") ? "Windows Update"
+            : p.StartsWith("find:") ? "Search: " + p.Substring(5) : p.StartsWith("store:") ? "Microsoft Store: " + p.Substring(6) : "Get Programs";
+    }
+
+    void Nav(string n, int part)
+    {
+        var b = B(n); var i = (Image)b.Content; var s = new[] { 585, 586, 588, 587 }.Select(x => Native.Strip(x, 2)[part - 1]).ToArray(); // normal, hot, pressed, disabled;
+        Action set = () => i.Source = s[!b.IsEnabled ? 3 : b.IsPressed ? 2 : b.IsMouseOver ? 1 : 0];
+        b.IsEnabledChanged += delegate { set(); }; b.MouseEnter += delegate { set(); }; b.MouseLeave += delegate { set(); };
+        DependencyPropertyDescriptor.FromProperty(System.Windows.Controls.Primitives.ButtonBase.IsPressedProperty, typeof(Button)).AddValueChanged(b, delegate { set(); }); set();
+    }
+
+    // Opens a Control Panel page where this window is and closes this window, as if it had moved to that page.
+    async void InPlace(string path)
+    {
+        var known = Native.Folders(); var me = new WindowInteropHelper(w).Handle; bool max = w.WindowState == WindowState.Maximized;
+        try { dynamic sh = Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application")); sh.Open("shell:" + path); } catch (Exception e) { MessageBox.Show(w, e.Message, w.Title, MessageBoxButton.OK, MessageBoxImage.Error); return; }
+        IntPtr h = IntPtr.Zero;
+        for (int i = 0; i < 400 && h == IntPtr.Zero; i++) { await Task.Delay(10); h = Native.Folders().FirstOrDefault(x => !known.Contains(x)); }
+        if (h == IntPtr.Zero) return;
+        Native.Rect r; Native.GetWindowRect(me, out r); if (max) { var b = w.RestoreBounds; var m = PresentationSource.FromVisual(w).CompositionTarget.TransformToDevice; r = new Native.Rect { L = (int)(b.Left * m.M11), T = (int)(b.Top * m.M22), R = (int)(b.Right * m.M11), B = (int)(b.Bottom * m.M22) }; }
+        for (int i = 0, seen = 0; i < 200 && seen < 5; i++) { Native.SetWindowPos(h, IntPtr.Zero, r.L, r.T, r.R - r.L, r.B - r.T, 0x14); if (Native.IsWindowVisible(h)) seen++; await Task.Delay(15); }
+        if (max) Native.ShowWindow(h, 3);
+        Native.SetForegroundWindow(h); if (!working) w.Close();
+    }
+
+    // Started from a Control Panel window: take its place and size, and let Back return to its page.
+    void TakePlace()
+    {
+        try
+        {
+            IntPtr f = Native.GetForegroundWindow(); if (!Native.Folders().Contains(f)) return;
+            dynamic sh = Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application")); string path = null;
+            foreach (dynamic x in sh.Windows()) { try { if ((long)x.HWND == f.ToInt64()) path = x.Document.Folder.Self.Path; } catch (Exception) { } }
+            if (path == null || !path.StartsWith(ControlPanel, StringComparison.OrdinalIgnoreCase)) return;
+            Native.Rect r; if (!Native.GetWindowRect(f, out r)) return; bool max = Native.IsZoomed(f); past.Add("cp:" + path);
+            if (!max) w.SourceInitialized += delegate { Native.SetWindowPos(new WindowInteropHelper(w).Handle, IntPtr.Zero, r.L, r.T, r.R - r.L, r.B - r.T, 0x14); }; else w.WindowState = WindowState.Maximized;
+            w.ContentRendered += delegate { Native.PostMessageW(f, 0x10, IntPtr.Zero, IntPtr.Zero); };
+        }
+        catch (Exception) { } // then this window simply opens on its own
+    }
+
     void Launch(string f, string a) { try { Process.Start(new ProcessStartInfo(f, a) { UseShellExecute = true }); } catch (Exception e) { MessageBox.Show(w, e.Message, w.Title, MessageBoxButton.OK, MessageBoxImage.Error); } }
 
     void Glass()
     {
         var src = (HwndSource)PresentationSource.FromVisual(w);
         src.CompositionTarget.BackgroundColor = Colors.Transparent;
-        var m = new Native.Margins { T = (int)Math.Ceiling(38 * src.CompositionTarget.TransformToDevice.M22) };
+        var m = new Native.Margins { T = (int)Math.Ceiling(33 * src.CompositionTarget.TransformToDevice.M22) };
         if (Native.DwmExtendFrameIntoClientArea(src.Handle, ref m) != 0) w.Background = SystemColors.GradientActiveCaptionBrush;
+        var line = new Thickness(1 / src.CompositionTarget.TransformToDevice.M11); foreach (var n in new[] { "AddressBox", "SearchBox", "Body" }) F<Border>(n).BorderThickness = line; // one pixel at any scale
         var o = new Native.WtaOptions { Flags = 3, Mask = 3 }; // no caption text or icon, like Explorer
         Native.SetWindowThemeAttribute(src.Handle, 1, ref o, 8);
     }
@@ -195,8 +309,9 @@ class Shell
 
     async void Open(string p, bool quiet)
     {
+        if (p.StartsWith("cp:")) { InPlace(p.Substring(3)); return; }
         page = p; int me = ++turn; bool upd = p.StartsWith("update");
-        B("Back").IsEnabled = past.Count > 0; B("Forward").IsEnabled = future.Count > 0;
+        B("Back").IsEnabled = past.Count > 0; B("Forward").IsEnabled = future.Count > 0; B("Recent").IsEnabled = past.Count + future.Count > 0;
         Show(F<UIElement>("PagePrograms"), !upd); Show(F<UIElement>("PageUpdate"), upd);
         Show(F<UIElement>("TasksPrograms"), !upd); Show(F<UIElement>("TasksUpdate"), upd);
         B("SeeAlso").Content = upd ? "Get programs" : "Windows Update";
@@ -487,6 +602,6 @@ static class Program
         var app = new Application();
         try { app.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/PresentationFramework.Aero, Version=4.0.0.0, Culture=neutral, PublicKeyToken=31bf3856ad364e35;component/themes/aero.normalcolor.xaml", UriKind.Relative) }); } catch { }
         app.DispatcherUnhandledException += (s, e) => { MessageBox.Show(e.Exception.Message, "Get Programs", MessageBoxButton.OK, MessageBoxImage.Error); e.Handled = true; };
-        app.Run(new Shell(start).Window);
+        app.Run(new Shell(start, a.Contains("/replace")).Window);
     }
 }

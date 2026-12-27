@@ -19,5 +19,5 @@ $out="$env:TEMP\win7-programs-build"; if(-not $Uninstall){ & "$PSScriptRoot\buil
 $a="-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -AdminPart -Built `"$out\Win7Programs.exe`" -Log `"$Log`""; if($Uninstall){ $a+=' -Uninstall' }
 Start-Process powershell.exe -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList $a; $r=Get-Content $Log; $r; if($r -match 'ERROR'){ return }
 if($Uninstall){ Remove-Item $wu -Recurse -EA SilentlyContinue; Remove-Item $store -Recurse -EA SilentlyContinue; 'Removed. To send Store links to the browser again, run Install-StoreLinkHandler.ps1 from ltsc-no-store.'; return }
-foreach($p in @{Key=$store;Cmd="`"$exe`" `"%1`""},@{Key=$wu;Cmd="`"$exe`" /update"}){ New-Item "$($p.Key)\shell\open\command" -Force | Out-Null; Set-Item "$($p.Key)\shell\open\command" $p.Cmd }
+foreach($p in @{Key=$store;Cmd="`"$exe`" `"%1`""},@{Key=$wu;Cmd="`"$exe`" /update /replace"}){ New-Item "$($p.Key)\shell\open\command" -Force | Out-Null; Set-Item "$($p.Key)\shell\open\command" $p.Cmd }
 Set-Item $store 'URL:ms-windows-store'; Set-ItemProperty $store 'URL Protocol' ''; 'installed'

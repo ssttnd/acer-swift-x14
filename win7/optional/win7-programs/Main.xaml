@@ -25,37 +25,38 @@
           <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".45"/></Trigger>
         </ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
     </Style>
-    <Style x:Key="Nav" TargetType="Button">
-      <Setter Property="Width" Value="27"/><Setter Property="Height" Value="27"/><Setter Property="Margin" Value="0,0,1,0"/>
-      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
-        <Grid><Ellipse x:Name="e" Stroke="#8C4B5A6E" StrokeThickness="1.2"><Ellipse.Fill>
-            <LinearGradientBrush EndPoint="0,1"><GradientStop Color="#9CC3EE" Offset="0"/><GradientStop Color="#3F7FCB" Offset=".5"/><GradientStop Color="#1D56A5" Offset=".5"/><GradientStop Color="#3FA0E8" Offset="1"/></LinearGradientBrush></Ellipse.Fill></Ellipse>
-          <Path x:Name="p" Data="{TemplateBinding Tag}" Stroke="White" StrokeThickness="2.6" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/></Grid>
-        <ControlTemplate.Triggers>
-          <Trigger Property="IsEnabled" Value="False"><Setter TargetName="e" Property="Fill" Value="#40FFFFFF"/><Setter TargetName="p" Property="Opacity" Value=".7"/></Trigger>
-          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="e" Property="Opacity" Value=".85"/></Trigger>
-        </ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
-    </Style>
+    <Style x:Key="Crumb" TargetType="Button"><Setter Property="Focusable" Value="False"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button"><Border x:Name="b" Height="21" BorderThickness="1,0" BorderBrush="Transparent" Background="Transparent" Padding="5,0"><ContentPresenter VerticalAlignment="Center"/></Border>
+        <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="#3C7FB1"/><Setter TargetName="b" Property="Background"><Setter.Value>
+          <LinearGradientBrush EndPoint="0,1"><GradientStop Color="#EAF6FD" Offset="0"/><GradientStop Color="#D9F0FC" Offset=".5"/><GradientStop Color="#BEE6FD" Offset=".5"/><GradientStop Color="#A7D9F5" Offset="1"/></LinearGradientBrush></Setter.Value></Setter></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
+    <Style x:Key="Nav" TargetType="Button"><Setter Property="Focusable" Value="False"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button"><Border Background="#01FFFFFF"><ContentPresenter/></Border></ControlTemplate></Setter.Value></Setter></Style>
     <LinearGradientBrush x:Key="BarBrush" EndPoint="0,1"><GradientStop Color="#FDFEFF" Offset="0"/><GradientStop Color="#EAF1FA" Offset=".5"/><GradientStop Color="#DCE6F4" Offset=".5"/><GradientStop Color="#DDE9F7" Offset="1"/></LinearGradientBrush>
   </Window.Resources>
   <Grid>
-    <Grid.RowDefinitions><RowDefinition Height="38"/><RowDefinition/></Grid.RowDefinitions>
+    <Grid.RowDefinitions><RowDefinition Height="33"/><RowDefinition/></Grid.RowDefinitions>
     <Grid x:Name="NavRow" Background="#01FFFFFF">
-      <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="215"/></Grid.ColumnDefinitions>
-      <StackPanel Orientation="Horizontal" Margin="2,0,8,2" VerticalAlignment="Center">
-        <Button x:Name="Back" Style="{StaticResource Nav}" ToolTip="Back"><Button.Tag><Geometry>M 6,0 L 0,5.5 L 6,11 M 0,5.5 L 12,5.5</Geometry></Button.Tag></Button>
-        <Button x:Name="Forward" Style="{StaticResource Nav}" ToolTip="Forward"><Button.Tag><Geometry>M 6,0 L 12,5.5 L 6,11 M 12,5.5 L 0,5.5</Geometry></Button.Tag></Button>
-      </StackPanel>
-      <Border Grid.Column="1" Height="23" Background="#D8FFFFFF" BorderBrush="#7F6B7A8C" BorderThickness="1" VerticalAlignment="Center" Margin="0,0,0,2">
-        <DockPanel Margin="4,0"><Image x:Name="CrumbIcon" Width="16" Height="16"/><StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-          <Path Data="M 0,0 L 4,3.5 L 0,7 Z" Fill="Black" Margin="8,2,8,0" VerticalAlignment="Center"/><Button x:Name="CrumbRoot" Style="{StaticResource Link}" Foreground="Black" Content="Control Panel"/>
-          <Path Data="M 0,0 L 4,3.5 L 0,7 Z" Fill="Black" Margin="8,2,8,0" VerticalAlignment="Center"/><TextBlock x:Name="Crumb" Text="Get Programs"/></StackPanel></DockPanel></Border>
-      <Border Grid.Column="2" Height="23" Background="#E8FFFFFF" BorderBrush="#7F6B7A8C" BorderThickness="1" VerticalAlignment="Center" Margin="6,0,2,2">
+      <Grid.ColumnDefinitions><ColumnDefinition Width="71"/><ColumnDefinition/><ColumnDefinition Width="207"/></Grid.ColumnDefinitions>
+      <Canvas RenderOptions.BitmapScalingMode="HighQuality">
+        <Image x:Name="NavPlate" Width="70" Height="29" Canvas.Left="1.5" Canvas.Top="1.5" IsHitTestVisible="False"/>
+        <Button x:Name="Back" Style="{StaticResource Nav}" ToolTip="Back" Canvas.Left="2" Canvas.Top="1.5"><Image Width="27" Height="27"/></Button>
+        <Button x:Name="Forward" Style="{StaticResource Nav}" ToolTip="Forward" Canvas.Left="30" Canvas.Top="1.5"><Image Width="27" Height="27"/></Button>
+        <Button x:Name="Recent" Style="{StaticResource Nav}" ToolTip="Recent Pages" Canvas.Left="60" Canvas.Top="4"><Rectangle Width="11" Height="24"/></Button>
+      </Canvas>
+      <Border x:Name="AddressBox" Grid.Column="1" Height="22" Background="#D8FFFFFF" BorderBrush="#A0202428" BorderThickness="1" VerticalAlignment="Top" Margin="0,4.5,0,0">
+        <DockPanel Margin="1,0,0,0"><Image x:Name="CrumbIcon" Width="16" Height="16" Margin="1,0,0,0"/>
+          <Button x:Name="Refresh" DockPanel.Dock="Right" Style="{StaticResource Crumb}" ToolTip="Refresh"><Image x:Name="RefreshIcon" Width="16" Height="16" Margin="-2,0"/></Button>
+          <Rectangle DockPanel.Dock="Right" Width="1" Fill="#7F6B7A8C"/>
+          <Button x:Name="Places" DockPanel.Dock="Right" Style="{StaticResource Crumb}" ToolTip="Pages"><Image x:Name="PlacesIcon" Width="16" Height="16" Margin="-3,0"/></Button>
+          <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+          <Path Data="M 0,0 L 3.5,3.5 L 0,7 Z" Fill="Black" Margin="7,1,2,0" VerticalAlignment="Center"/><Button x:Name="CrumbRoot" Style="{StaticResource Crumb}" Content="Control Panel"/>
+          <Path Data="M 0,0 L 3.5,3.5 L 0,7 Z" Fill="Black" Margin="2,1,7,0" VerticalAlignment="Center"/><TextBlock x:Name="Crumb" Text="Get Programs" VerticalAlignment="Center"/></StackPanel></DockPanel></Border>
+      <Border x:Name="SearchBox" Grid.Column="2" Height="22" Background="#D8FFFFFF" BorderBrush="#A0202428" BorderThickness="1" VerticalAlignment="Top" Margin="3,4.5,1,0">
         <Grid><TextBlock x:Name="SearchHint" Text="Search Get Programs" FontStyle="Italic" Foreground="#6D6D6D" Margin="6,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
           <TextBox x:Name="Search" BorderThickness="0" Background="Transparent" Margin="3,0,24,0" VerticalContentAlignment="Center" AutomationProperties.Name="Search"/>
-          <Button x:Name="Go" HorizontalAlignment="Right" Width="22" ToolTip="Search" Style="{StaticResource Bar}" Margin="0"><Button.Content><Path Data="M 1,11 L 5,7 M 4.5,4 A 3.5,3.5 0 1 1 11.5,4 A 3.5,3.5 0 1 1 4.5,4" Stroke="#3A6EA5" StrokeThickness="1.6" Margin="-6,0"/></Button.Content></Button></Grid></Border>
+          <Button x:Name="Go" HorizontalAlignment="Right" ToolTip="Search" Style="{StaticResource Crumb}"><Image x:Name="GoIcon" Width="16" Height="16" Margin="-2,0"/></Button></Grid></Border>
     </Grid>
-    <Border Grid.Row="1" BorderBrush="#FF8A97A6" BorderThickness="1" Background="White">
+    <Border x:Name="Body" Grid.Row="1" BorderBrush="#FF5A6470" BorderThickness="1" Background="White">
       <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="200"/><ColumnDefinition/></Grid.ColumnDefinitions>
         <Border><Border.Background><LinearGradientBrush EndPoint="0,1"><GradientStop Color="#D9E5F3" Offset="0"/><GradientStop Color="#E3EDF9" Offset=".5"/><GradientStop Color="#E6F2FE" Offset="1"/></LinearGradientBrush></Border.Background>
           <DockPanel Margin="29,16,10,16" LastChildFill="False">

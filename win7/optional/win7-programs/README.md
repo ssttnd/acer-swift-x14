@@ -11,6 +11,9 @@ program from the network») из Панели управления Windows 7, с
   Родная страница из сборки (`wucltux.dll` 7.3) на Windows 10 пишет «service is not running»:
   она обращается к внутреннему интерфейсу службы, который здесь не отвечает.
 
+Панель сверху собрана из картинок самого Проводника (`ExplorerFrame.dll`). Control Panel
+открывается на месте окна программы, и обратно тоже: ключ `/replace` занимает место окна Панели управления.
+
 Нужен `winget` (App Installer). На LTSC ставится из выпуска на github.com/microsoft/winget-cli
 вместе с `DesktopAppInstaller_Dependencies.zip`.
 

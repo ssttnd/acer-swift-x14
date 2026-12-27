@@ -1,0 +1,8 @@
+# Builds DiskDefragmenter.exe with the .NET Framework compiler that ships with Windows.
+param([Parameter(Mandatory)][string]$OutDir)
+$ErrorActionPreference='Stop'; $fw="$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319"; New-Item -ItemType Directory -Force $OutDir | Out-Null
+$man=Join-Path $OutDir 'app.manifest'
+'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0"><trustInfo xmlns="urn:schemas-microsoft-com:asm.v3"><security><requestedPrivileges><requestedExecutionLevel level="asInvoker" uiAccess="false"/></requestedPrivileges></security></trustInfo><dependency><dependentAssembly><assemblyIdentity type="win32" name="Microsoft.Windows.Common-Controls" version="6.0.0.0" processorArchitecture="*" publicKeyToken="6595b64144ccf1df" language="*"/></dependentAssembly></dependency><application xmlns="urn:schemas-microsoft-com:asm.v3"><windowsSettings><dpiAware xmlns="http://schemas.microsoft.com/SMI/2005/WindowsSettings">true</dpiAware></windowsSettings></application></assembly>' | Set-Content $man -Encoding UTF8
+$refs='System.dll','System.Core.dll','System.Xml.dll','System.Xml.Linq.dll','Microsoft.CSharp.dll','System.Xaml.dll','WPF\WindowsBase.dll','WPF\PresentationCore.dll','WPF\PresentationFramework.dll','WPF\UIAutomationTypes.dll','WPF\UIAutomationProvider.dll' | % { "/r:$fw\$_" }
+& "$fw\csc.exe" /nologo /optimize /target:winexe /platform:x64 "/win32manifest:$man" "/out:$OutDir\DiskDefragmenter.exe" "/resource:$PSScriptRoot\Main.xaml,Main.xaml" "/resource:$PSScriptRoot\Schedule.xaml,Schedule.xaml" $refs "$PSScriptRoot\DiskDefragmenter.cs"
+$code=$LASTEXITCODE; Remove-Item $man; if($code){ throw "csc failed ($code)" }; "built $OutDir\DiskDefragmenter.exe"
