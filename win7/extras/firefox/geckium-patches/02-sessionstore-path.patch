@@ -1,0 +1,13 @@
+diff --git a/chrome/pages/newTabHome/scripts/mainLayout.js b/chrome/pages/newTabHome/scripts/mainLayout.js
+index 11d8c93..e678fa4 100644
+--- a/chrome/pages/newTabHome/scripts/mainLayout.js
++++ b/chrome/pages/newTabHome/scripts/mainLayout.js
+@@ -4,7 +4,7 @@ function setPageWidth() {
+ addEventListener("resize", setPageWidth);
+ addEventListener("DOMContentLoaded", setPageWidth);
+ 
+-const { SessionStore } = ChromeUtils.importESModule("resource:///modules/sessionstore/SessionStore.sys.mjs");
++const { SessionStore } = ChromeUtils.importESModule("moz-src:///browser/components/sessionstore/SessionStore.sys.mjs");
+ 
+ function setMostVisitedLayout(layout) {
+ 	let appearanceChoice = gkEras.getNTPEra();

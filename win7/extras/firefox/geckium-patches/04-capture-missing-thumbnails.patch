@@ -1,0 +1,27 @@
+diff --git a/chrome/pages/newTabHome/scripts/mostVisited.js b/chrome/pages/newTabHome/scripts/mostVisited.js
+index ae2f970..b7e7177 100644
+--- a/chrome/pages/newTabHome/scripts/mostVisited.js
++++ b/chrome/pages/newTabHome/scripts/mostVisited.js
+@@ -460,6 +460,22 @@ function createTile(website) {
+ 				for (let i = 0; i < getTilesAmount(); i++) {
+ 					document.querySelector(thumbnail).style.backgroundImage = "url(" + thumbnailImageFallback1 + "), url(" + thumbnailImageFallback2 + "), url(" + thumbnailImageFallback3 + "), url(" + thumbnailImageFallback4 + "), url(" + thumbnailImageFallback5 + "), url(" + thumbnailImageFallback6 + ")";
+ 				}
++
++				/* [patch 2026-11-29] Sites that were never captured stay blank,
++				   because thumbnails are only taken while the user has the site
++				   open. Capture missing ones in the background and refresh the tile. */
++				try {
++					const { BackgroundPageThumbs } = ChromeUtils.importESModule("resource://gre/modules/BackgroundPageThumbs.sys.mjs");
++					BackgroundPageThumbs.captureIfMissing(website.url, {
++						onDone: () => {
++							const el = document.querySelector(thumbnail);
++							if (el)
++								el.style.backgroundImage = "url(" + PageThumbs.getThumbnailURL(website.url) + "&gkr=" + Date.now() + "), " + el.style.backgroundImage;
++						}
++					}).catch(() => {});
++				} catch (e) {
++					console.error(e);
++				}
+ 			});
+         } else {
+ 			if (appearanceChoice <= 2) {

@@ -1,0 +1,51 @@
+diff --git a/chrome/JS/Geckium_thumbnailManager.uc.js b/chrome/JS/Geckium_thumbnailManager.uc.js
+index a177d70..c0b37b6 100644
+--- a/chrome/JS/Geckium_thumbnailManager.uc.js
++++ b/chrome/JS/Geckium_thumbnailManager.uc.js
+@@ -21,17 +21,43 @@ function setThumbnailResolution() {
+ 	   and as fallback they also had these prefs that exist til this day. */
+ 
+ 	const browserPage = document.querySelector(".browserStack > browser");
++	if (!browserPage)
++		return;
++
++	/* [patch 2026-11-28] Firefox multiplies these prefs by the display scale
++	   (PageThumbUtils.getThumbnailSize), while the snapshot itself is taken at
++	   CSS-pixel size. On a 200% display that made the canvas twice as big as
++	   the snapshot: the page sat in the top-left corner and the rest was black.
++	   Divide by the scale so both sizes match. */
++	const scale = Math.max(window.devicePixelRatio || 1, 1);
+ 
+-	gkPrefUtils.set("toolkit.pageThumbs.minWidth").int(browserPage.clientWidth);
+-	gkPrefUtils.set("toolkit.pageThumbs.minHeight").int(browserPage.clientHeight);
++	/* PageThumbs clamps the snapshot scale to 1, so the canvas must be
++	   smaller than the page or part of it stays black. Half the page size
++	   is still sharp enough for the tiles on the new tab page. */
++	/* The new tab tiles draw the picture at a fixed 1.6:1 size (150x93,
++	   209x132), so capture the top of the page in that shape instead of the
++	   window's shape, otherwise the picture gets squashed. */
++	const thumbWidth = Math.floor(browserPage.clientWidth / scale / 2);
++	const thumbHeight = Math.min(Math.floor(thumbWidth / 1.6),
++	                             Math.floor(browserPage.clientHeight / scale / 2));
++	gkPrefUtils.set("toolkit.pageThumbs.minWidth").int(thumbWidth);
++	gkPrefUtils.set("toolkit.pageThumbs.minHeight").int(thumbHeight);
+ }
+ addEventListener("resize", setThumbnailResolution);
++addEventListener("load", () => setTimeout(setThumbnailResolution, 1000));
+ 
+ function captureCurrentPageThumbnail() {
+ 	/* Add a timeout because sometimes the capture happens while the
+ 	   page is still loading even though the tab is not busy anymore. */
++	/* [patch 2026-11-28] Remember which tab asked for the capture; if the user
++	   switched tabs or navigated in the meantime, skip it instead of saving a
++	   picture of a different page under this site's address. */
++	const browser = gBrowser.selectedBrowser;
++	const spec = browser.currentURI.spec;
+ 	setTimeout(() => {
+-		PageThumbs.captureAndStoreIfStale(gBrowser.selectedBrowser);
++		if (gBrowser.selectedBrowser !== browser || browser.currentURI.spec !== spec)
++			return;
++		PageThumbs.captureAndStoreIfStale(browser);
+ 	}, 4000);
+ }
+ 

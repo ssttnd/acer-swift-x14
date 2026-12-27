@@ -1,0 +1,16 @@
+diff --git a/chrome/JS/Geckium_utils.uc.js b/chrome/JS/Geckium_utils.uc.js
+index b3ebb00..abb1e0c 100644
+--- a/chrome/JS/Geckium_utils.uc.js
++++ b/chrome/JS/Geckium_utils.uc.js
+@@ -8,6 +8,11 @@
+ // @include		about:addons*
+ // ==/UserScript==
+ 
++// [patch 2026-11-28] Firefox 161: AppConstants is no longer a global in every window
++if (typeof AppConstants === "undefined") {
++	globalThis.AppConstants = ChromeUtils.importESModule("resource://gre/modules/AppConstants.sys.mjs").AppConstants;
++}
++
+ // Map of special characters and their corresponding HTML entities
+ const specialCharacters = {
+ 	"&": "&amp;",
