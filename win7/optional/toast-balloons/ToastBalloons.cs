@@ -142,11 +142,76 @@ static class ToastBalloons
         return null;
     }
 
+    [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)]
+    static extern int SHLoadIndirectString(string src, StringBuilder buf, int cch, IntPtr reserved);
+
+    // Names of system senders whose package is not installed (e.g. the Store's install service on LTSC)
+    static readonly Dictionary<string, string> KnownNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+    {
+        { "Microsoft.WindowsStore", "Microsoft Store" },
+        { "Microsoft.Windows.SecHealthUI", "Безопасность Windows" },
+        { "Windows.SystemToast.SecurityAndMaintenance", "Центр поддержки" },
+        { "Windows.SystemToast.WindowsUpdate", "Центр обновления Windows" },
+        { "Windows.SystemToast.AutoPlay", "Автозапуск" },
+        { "Windows.SystemToast.BackgroundAccess", "Фоновые приложения" },
+        { "Windows.SystemToast.Suggested", "Windows" },
+    };
+
+    static string PackageDisplayName(string name, string publisherId)
+    {
+        const string repo = @"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages";
+        using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(repo))
+        {
+            if (k == null) return null;
+            foreach (string full in k.GetSubKeyNames())
+            {
+                if (!full.StartsWith(name + "_", StringComparison.OrdinalIgnoreCase) ||
+                    !full.EndsWith("_" + publisherId, StringComparison.OrdinalIgnoreCase)) continue;
+                using (var p = k.OpenSubKey(full))
+                {
+                    string dn = p == null ? null : p.GetValue("DisplayName") as string;
+                    if (string.IsNullOrEmpty(dn)) continue;
+                    if (dn.StartsWith("@"))
+                    {
+                        var sb = new StringBuilder(512);
+                        if (SHLoadIndirectString(dn, sb, sb.Capacity, IntPtr.Zero) != 0 || sb.Length == 0) continue;
+                        dn = sb.ToString();
+                    }
+                    return dn;
+                }
+            }
+        }
+        return null;
+    }
+
     static string NameFor(string aumid, string exe)
     {
-        try { if (exe != null) { var v = FileVersionInfo.GetVersionInfo(exe); if (!string.IsNullOrEmpty(v.FileDescription)) return v.FileDescription; } } catch { }
-        if (IsPackaged(aumid)) { string fam = aumid.Substring(0, aumid.IndexOf('!')); int u = fam.LastIndexOf('_'); return u > 0 ? fam.Substring(0, u) : fam; }
-        return Path.GetFileNameWithoutExtension(aumid);
+        try
+        {
+            string key = IsPackaged(aumid) ? aumid.Substring(0, aumid.IndexOf('!')) : aumid;
+            int u = key.LastIndexOf('_');
+            string pkgName = IsPackaged(aumid) && u > 0 ? key.Substring(0, u) : key;
+            string known;
+            if (KnownNames.TryGetValue(pkgName, out known)) return known;
+            if (IsPackaged(aumid) && u > 0)
+            {
+                string dn = PackageDisplayName(pkgName, key.Substring(u + 1));
+                if (!string.IsNullOrEmpty(dn)) return dn;
+            }
+            if (exe != null)
+            {
+                var v = FileVersionInfo.GetVersionInfo(exe);
+                if (!string.IsNullOrEmpty(v.FileDescription)) return v.FileDescription;
+                if (!string.IsNullOrEmpty(v.ProductName)) return v.ProductName;
+            }
+            if (aumid.Contains("\\")) return Path.GetFileNameWithoutExtension(aumid);
+            // "Publisher.Some.App" -> "Some App"
+            string s = pkgName;
+            int dot = s.IndexOf('.');
+            if (dot > 0 && dot < s.Length - 1) s = s.Substring(dot + 1);
+            return s.Replace('.', ' ');
+        }
+        catch { return aumid; }
     }
 
     static void Open(string aumid, string exe)
@@ -177,8 +242,9 @@ static class ToastBalloons
         string name = NameFor(current.App, currentExe);
         tray.Text = name.Length > 63 ? name.Substring(0, 63) : name;
         tray.Visible = true;
-        string title = current.Title.Length > 0 ? current.Title : name;
-        string body = current.Body.Length > 0 ? current.Body : (current.Title.Length > 0 ? name : " ");
+        // one-line toasts: app name as the title, the text below it
+        string title = current.Body.Length > 0 ? current.Title : name;
+        string body = current.Body.Length > 0 ? current.Body : current.Title;
         tray.ShowBalloonTip(10000, Trim(title, 63), Trim(body, 255), ToolTipIcon.Info);
         hideTimer.Start(); // fallback if the shell never reports the balloon closing
     }
@@ -194,8 +260,18 @@ static class ToastBalloons
     }
 
     [STAThread]
-    static void Main()
+    static void Main(string[] args)
     {
+        if (args.Length > 0 && args[0] == "--dump")
+        {
+            // ToastBalloons.exe --dump <file>: writes how the stored toasts would be shown
+            var sb = new StringBuilder();
+            var all = Read(0) ?? new List<Toast>();
+            foreach (var t in all.GetRange(Math.Max(0, all.Count - 15), Math.Min(15, all.Count)))
+                sb.AppendFormat("{0} | {1} | [{2}] | [{3}]\r\n", t.Order, NameFor(t.App, ExeFor(t.App)), t.Title, t.Body);
+            File.WriteAllText(args.Length > 1 ? args[1] : "toasts.txt", sb.ToString(), Encoding.UTF8);
+            return;
+        }
         bool first;
         using (new Mutex(true, @"Local\Win7Tools.ToastBalloons", out first))
         {
