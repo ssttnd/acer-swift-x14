@@ -2,7 +2,7 @@
 // @id              firefox-thin-borders
 // @name            Firefox thin window borders
 // @description     Removes the wide left/right/bottom window borders Firefox 135+ keeps when it draws its own title bar (custom themes like Geckium)
-// @version         1.0.10
+// @version         1.0.11
 // @include         firefox.exe
 // @architecture    x86-64
 // @compilerOptions -luser32 -lcomctl32 -lgdi32 -luxtheme
@@ -296,8 +296,27 @@ static LRESULT CALLBACK SubclassProc(HWND hWnd, UINT uMsg, WPARAM wParam,
             LRESULT res = DefSubclassProc(hWnd, uMsg, wParam, lParam);
             UpdateCorners(hWnd);
             UpdateShadow(hWnd);
+            // Right after maximizing, Firefox lays its content out with the
+            // restored window's frame offset (content shifted by the border
+            // width, the system caption showing above it). Recalculating the
+            // frame once fixes it; the property keeps it to one pass per
+            // maximize.
+            bool zoomed = wParam == SIZE_MAXIMIZED;
+            bool done = GetPropW(hWnd, L"FxThinBordersMaxFixed") != nullptr;
+            if (zoomed && !done) {
+                SetPropW(hWnd, L"FxThinBordersMaxFixed", reinterpret_cast<HANDLE>(1));
+                HideSystemCaption(hWnd);
+                PostMessageW(hWnd, WM_APP + 0x4F, 0, 0);
+            } else if (!zoomed && done) {
+                RemovePropW(hWnd, L"FxThinBordersMaxFixed");
+            }
             return res;
         }
+        case WM_APP + 0x4F:
+            SetWindowPos(hWnd, nullptr, 0, 0, 0, 0,
+                         SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER |
+                             SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+            return 0;
         case WM_WINDOWPOSCHANGED: {
             LRESULT res = DefSubclassProc(hWnd, uMsg, wParam, lParam);
             UpdateShadow(hWnd);
