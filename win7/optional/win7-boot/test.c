@@ -30,6 +30,8 @@ int main(int c, char** v) {
     dir = v[1]; isBad = c > 2 && v[2][0] == 'b'; withGrub = c > 2 && v[2][0] == 'g'; if (c > 2 && v[2][0] == 'a') { me.options = u"animation"; me.optSize = 20; } gi.w = 2880; gi.h = 1800; gm.info = &gi; gop.mode = &gm; gop.blt = Blt; fb = calloc(2880 * 1800, 4);
     u32 n = GetSystemFirmwareTable(0x52534d42, 0, 0, 0); u8* t = malloc(n); GetSystemFirmwareTable(0x52534d42, 0, t, n); static u8 entry[24]; *(u32*)(entry + 12) = n - 8; *(u8**)(entry + 16) = t + 8;
     static Boot b; b.allocPages = Pages; b.freePages = FreeP; b.alloc = Alloc; b.free = Free; b.createEvent = Event; b.setTimer = Timer; b.closeEvent = Close; b.protocol = Prot; b.load = Load; b.start = Start; b.stall = Stall; b.watchdog = Dog; b.handles = Handles; b.locate = Locate;
-    static Input in = {0, NoKey, 0}; static struct { Guid id; void* p; } tab[1]; tab[0].id = kSm3; tab[0].p = entry; Sys s = {{0}, 0, 0, 0, &in, 0, 0, 0, 0, 0, &b, 1, (void*)tab}; St r = efi_main(0, &s);
+    static Input in = {0, NoKey, 0}; static struct { Guid id; void* p; } tab[2]; tab[0].id = kSm3; tab[0].p = entry;
+    static u8 rsdp[36], xsdt[52] = "XSDT", bgrt[56] = "BGRT"; xsdt[4] = 44; bgrt[4] = 56; *(u8**)(xsdt + 36) = bgrt; *(u8**)(rsdp + 24) = xsdt; tab[1].id = kAcpi; tab[1].p = rsdp; Sys s = {{0}, 0, 0, 0, &in, 0, 0, 0, 0, 0, &b, 2, (void*)tab}; St r = efi_main(0, &s);
+    u8 sum = 0; for (int i = 0; i < 56; i++) sum += bgrt[i]; u8* m = *(u8**)(bgrt + 40); char p[400]; sprintf(p, "%s\\logo.bmp", dir); FILE* f = fopen(p, "wb"); fwrite(m, 1, *(u32*)(m + 2), f); fclose(f); printf("logo at %u,%u checksum %u\n", *(u32*)(bgrt + 48), *(u32*)(bgrt + 52), sum);
     printf("result %llx, started %d, block reads %d, chunks freed %d, screens lasted %llu ms\n%.*s", r, started, reads, frees, ms, (int)logLen, logText); return !started;
 }

@@ -30,6 +30,7 @@ static const Guid kGop = {0x9042a9de, 0x23dc, 0x4a38, {0x96, 0xfb, 0x7a, 0xde, 0
     kFs = {0x964e5b22, 0x6459, 0x11d2, {0x8e, 0x39, 0, 0xa0, 0xc9, 0x69, 0x72, 0x3b}}, kPath = {0x09576e91, 0x6d3f, 0x11d2, {0x8e, 0x39, 0, 0xa0, 0xc9, 0x69, 0x72, 0x3b}},
     kLoaded = {0x5b1b31a1, 0x9562, 0x11d2, {0x8e, 0x3f, 0, 0xa0, 0xc9, 0x69, 0x72, 0x3b}}, kUsb = {0x2b2f68d6, 0x0cd2, 0x44cf, {0x8e, 0x8b, 0xbb, 0xa2, 0x0b, 0x1b, 0x5b, 0x75}},
     kNvme = {0x52c78312, 0x8edc, 0x4233, {0x98, 0xf2, 0x1a, 0x1a, 0xa5, 0xe3, 0x88, 0xa5}},
+    kAcpi = {0x8868e871, 0xe4f1, 0x11d3, {0xbc, 0x22, 0, 0x80, 0xc7, 0x3c, 0x88, 0x81}},
     kSm3 = {0xf2fd1544, 0x9794, 0x4a2c, {0x99, 0x2e, 0xe5, 0xbb, 0xcf, 0x20, 0xe3, 0x94}}, kSm2 = {0xeb9d2d31, 0x2d88, 0x11d3, {0x9a, 0x16, 0, 0x90, 0x27, 0x3f, 0xc1, 0x4d}};
 
 #define BIN(n) __asm__(".section .rdata,\"dr\"\n.globl " #n "\n.balign 16\n" #n ":\n.incbin \"assets/" #n ".bin\"\n.text\n"); extern const u8 n[]
@@ -110,6 +111,19 @@ static void Options(void* device, Loaded* child) {
     if (ERR(B->protocol(device, &kFs, (void**)&fs)) || ERR(fs->open(fs, &root))) return;
     if (!ERR(root->open(root, &f, u"\\EFI\\Win7Boot\\options.bin", 1, 0))) { if (!ERR(f->read(f, &n, data)) && n) { child->options = data; child->optSize = (u32)n; } f->close(f); }
     root->close(root);
+}
+
+// Windows Boot Manager draws the maker's logo, which it takes from the ACPI table BGRT. As HackBGRT does, points the table to a picture of our own,
+// here a small black square, so the screen stays black. The table lives in memory: this lasts for one start.
+static u32 NoLogo(void) {
+    u8 *x = 0, *t = 0, *m; for (u64 i = 0; i < S->tables; i++) if (Same(&S->table[i].id, &kAcpi)) x = *(u8**)((u8*)S->table[i].p + 24);
+    if (!x || W32(x) != 0x54445358) return 1;
+    for (u32 i = 36; i + 8 <= W32(x + 4); i += 8) { u8* e = (u8*)(W32(x + i) | (u64)W32(x + i + 4) << 32); if (e && W32(e) == 0x54524742) t = e; }
+    if (!t || W32(t + 4) < 56) return 2;
+    const u32 side = 16, size = 54 + side * side * 3; if (ERR(B->alloc(4, size, (void**)&m))) return 3;
+    memset(m, 0, size); m[0] = 'B'; m[1] = 'M'; *(u32*)(m + 2) = size; m[10] = 54; m[14] = 40; m[18] = side; m[22] = side; m[26] = 1; m[28] = 24; *(u32*)(m + 34) = size - 54;
+    t[38] = 0; t[39] = 0; *(u64*)(t + 40) = (u64)m; *(u32*)(t + 48) = (W - side) / 2; *(u32*)(t + 52) = (H - side) / 2;
+    u8 sum = 0; t[9] = 0; for (u32 i = 0; i < W32(t + 4); i++) sum += t[i]; t[9] = (u8)-sum; return 0;
 }
 
 static void SaveLog(void* device) {
@@ -253,6 +267,7 @@ St efi_main(void* image, Sys* sys) {
                 t = Tsc(); Orb(); u64 ms = (Tsc() - t) / perMs; if (ms < 67) Wait(67 - (u32)ms); }
             Log("animation frame", frame);
             Fill(0, 0, W, H, black);  // nothing but black until Windows shows its sign-in screen
+            Log("maker's logo hidden, 0 is good", NoLogo());
         }
     }
     SaveLog(self->device); B->watchdog(300, 0, 0, 0);

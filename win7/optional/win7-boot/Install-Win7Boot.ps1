@@ -18,7 +18,7 @@ if(-not $mine){
   bcdedit /set $id path $path | Out-Null; if($LASTEXITCODE){ bcdedit /delete $id | Out-Null; throw 'could not set the path' }
   bcdedit /set '{fwbootmgr}' displayorder $id /addlast | Out-Null; $mine=@($id)
 }
-# Windows gets its own boot entry for this line only: a copy of the usual one, without the Windows 10 start picture.
+# Windows gets its own boot entry for this line only: a copy of the usual one.
 $osName='Windows 10 (Windows 7 boot screen)'; $boot="$mine"
 $usual=[regex]::Match((bcdedit /enum '{bootmgr}' /v | Out-String),'(?m)^default\s+(\{.+?\})').Groups[1].Value; if(-not $usual){ throw 'usual Windows entry not found' }
 $own=[regex]::Match((bcdedit /enum $boot /v | Out-String),'(?m)^default\s+(\{.+?\})').Groups[1].Value
@@ -27,9 +27,11 @@ if(-not $own -or $own -eq $usual){
   bcdedit /set '{bootmgr}' default $usual | Out-Null; bcdedit /displayorder $own /remove | Out-Null   # no second line in the usual boot menu
   bcdedit /set $boot default $own | Out-Null; bcdedit /set $boot displayorder $own | Out-Null; bcdedit /set $boot timeout 0 | Out-Null
 }
-bcdedit /set $own bootux disabled | Out-Null; if($LASTEXITCODE){ throw 'could not set bootux' }
-# black screen after our animation: no logo, text, progress or fade, both in our boot manager entry and in our Windows entry
-foreach($e in $boot,$own){ foreach($c in '16000067','16000068','16000069','1600006a'){ bcdedit /set $e "custom:$c" true | Out-Null; if($LASTEXITCODE){ Write-Warning "$e does not take $c" } } }
+# "bootux disabled" made Windows stand still for 17 seconds on every start, and the switches for logo, text and fade did not hide the logo: take them back.
+# Win7Boot.efi hides the logo itself.
+foreach($c in 'bootux','custom:16000067','custom:16000068','custom:1600006a'){ bcdedit /deletevalue $own $c 2>&1 | Out-Null }
+foreach($c in '16000067','16000068','16000069','1600006a'){ bcdedit /deletevalue $boot "custom:$c" 2>&1 | Out-Null }
+$global:LASTEXITCODE=0
 "own Windows entry $own, usual $usual"
 $after=@(Get-Order); "entry $mine"; "before: $before"; "after:  $after"
 if((@($after | ? { $_ -notin $mine }) -join ' ') -ne (@($before | ? { $_ -notin $mine }) -join ' ')){ Write-Warning 'the order of the other entries changed, compare with the backup' } else { 'the other entries are as before' }
