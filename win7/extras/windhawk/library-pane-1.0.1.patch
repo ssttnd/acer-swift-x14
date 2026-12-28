@@ -1,0 +1,32 @@
+--- library-pane.wh.cpp
++++ library-pane.wh.cpp
+@@ -14,7 +14,7 @@
+ // @description:uk  Відновлює область інформації про бібліотеки, яка відображається над папками бібліотек Windows 7.
+ // @name:tr         Kitaplık Bölmesi
+ // @description:tr  Windows 7’de kitaplık klasörlerinin üst bölümünde gösterilen kitaplık bilgi panelini geri getirir.
+-// @version         1.0
++// @version         1.0.1
+ // @author          Leymonaide
+ // @github          https://github.com/Leymonaide
+ // @twitter         https://twitter.com/Leym0naide
+@@ -4905,7 +4905,7 @@
+ 
+ DEFINE_TRANSITION_EXTRA_ARGS(CDefView_Init, CDUIView_Create, {
+     CDefView *pDefView;
+-    IShellFolder *pShellFolder;
++    ComPtr<IShellFolder> pShellFolder;  // keeps the folder alive: not every view gets to CDUIView::Create
+ });
+ 
+ long __thiscall CDefView_Init_Hook(CDefView* pDefView,
+@@ -4918,6 +4918,11 @@
+         return ret;
+     }
+ 
++    if (HAS_TRANSITION_EXTRA_ARGS(CDefView_Init, CDUIView_Create))
++    {
++        FREE_TRANSITION_EXTRA_ARGS(CDefView_Init, CDUIView_Create);
++    }
++
+     SET_TRANSITION_EXTRA_ARGS_ALLOC(CDefView_Init, CDUIView_Create, {
+         TRANSITION_EXTRA_ARG(pDefView = pDefView)
+         TRANSITION_EXTRA_ARG(pShellFolder = pShellFolder)

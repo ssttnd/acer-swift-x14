@@ -84,6 +84,7 @@
           <Border DockPanel.Dock="Bottom" Background="#F1F5FB" BorderBrush="#D6E5F5" BorderThickness="0,1,0,0" MinHeight="78"><DockPanel Margin="18,9">
             <Image x:Name="DIcon" Width="48" Height="48" VerticalAlignment="Top" Margin="0,2,16,0"/>
             <ProgressBar x:Name="Busy" DockPanel.Dock="Bottom" Height="13" Margin="0,7,0,0" IsIndeterminate="True" Visibility="Collapsed"/>
+            <Button x:Name="DUpdate" DockPanel.Dock="Right" VerticalAlignment="Center" MinWidth="90" Padding="10,3" Margin="12,0,0,0" Content="Update" Visibility="Collapsed"/>
             <StackPanel><TextBlock x:Name="DName" FontSize="13" Text="Available programs"/>
               <TextBlock x:Name="DInfo" Foreground="#5A6779" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
               <TextBlock x:Name="DText" Foreground="#1E395B" Margin="0,2,0,0" TextWrapping="Wrap" MaxHeight="50" TextTrimming="CharacterEllipsis"/></StackPanel></DockPanel></Border>

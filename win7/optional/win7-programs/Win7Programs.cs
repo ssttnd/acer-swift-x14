@@ -114,6 +114,8 @@ static class Native
     [DllImport("dwmapi.dll")] public static extern int DwmExtendFrameIntoClientArea(IntPtr h, ref Margins m);
     [DllImport("uxtheme.dll")] public static extern int SetWindowThemeAttribute(IntPtr h, int kind, ref WtaOptions o, uint size);
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern uint SHDefExtractIconW(string file, int index, uint flags, out IntPtr large, IntPtr small, uint size);
+    [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)] static extern int SHLoadIndirectString(string from, StringBuilder to, int size, IntPtr none);
+    public static string Text(string s) { var b = new StringBuilder(300); return s != null && s.StartsWith("@") ? (SHLoadIndirectString(s, b, b.Capacity, IntPtr.Zero) == 0 ? b.ToString() : "") : s; }
     [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr h);
     public static ImageSource Icon(string file, int index, int size)
     {
@@ -248,7 +250,7 @@ class Shell
         Nav("Back", 1); Nav("Forward", 2); Bar(); if (replace) TakePlace();
         F<ListView>("List").ItemsSource = items;
         F<ListView>("List").SelectionChanged += delegate { pick.Stop(); pick.Start(); Buttons(); };
-        F<ListView>("List").MouseDoubleClick += delegate { if (B("BInstall").IsVisible && B("BInstall").IsEnabled) Change("install"); };
+        F<ListView>("List").MouseDoubleClick += delegate { if (B("BInstall").IsVisible && B("BInstall").IsEnabled) Change("install"); else if (B("BUpdate").IsEnabled) Change("upgrade"); };
         pick.Tick += delegate { pick.Stop(); Details(); };
         var box = F<TextBox>("Search");
         box.TextChanged += delegate { Show(T("SearchHint"), box.Text == ""); };
@@ -261,7 +263,7 @@ class Shell
         On("TStore", () => { string q = box.Text.Trim(); if (q == "") { MessageBox.Show(w, "Type what you are looking for in the search box, and then click Search the Microsoft Store.", "Get Programs", MessageBoxButton.OK, MessageBoxImage.Information); box.Focus(); } else Go("store:" + q); });
         On("SeeAlso", () => Go(page.StartsWith("update") ? "get" : "update"));
         On("SeeInstalled", () => InPlace("::{26EE0668-A00A-44D7-9371-BEB064C98683}\\8\\::{7b81be6a-ce2b-4676-a29e-eb907a5126c5}\\::{d450a8a1-9568-45c7-9c0e-b4f9fb4537bd}"));
-        On("BInstall", () => Change("install")); On("BUninstall", () => Change("uninstall")); On("BUpdate", () => Change("upgrade"));
+        On("BInstall", () => Change("install")); On("BUninstall", () => Change("uninstall")); On("BUpdate", () => Change("upgrade")); On("DUpdate", () => Change("upgrade"));
         On("BWeb", () => { if (web != null) Launch(web, ""); });
         On("UCheck", () => { if (page != "update") Go("update"); else UpdCheck(); }); On("UHistory", () => Go("updatehistory"));
         On("UAction", () => { if (uAction != null) uAction(); });
@@ -370,7 +372,7 @@ class Shell
         if (upd) { if (p == "updatehistory") UpdHistory(); else if (p.StartsWith("updateinstall:")) UpdInstall(p.Substring(14).Split(',')); else UpdCheck(); return; }
 
         bool inst = p == "installed";
-        Show(B("BInstall"), !inst); Show(B("BUninstall"), inst); Show(B("BUpdate"), inst);
+        Show(B("BInstall"), !inst); Show(B("BUninstall"), inst); Show(B("BUpdate"), true);
         items.Clear(); T("Empty").Text = ""; Buttons(); Summary("", "");
         if (!Winget.Present) { T("Empty").Text = "App Installer (winget) is not installed on this computer, so programs can't be listed."; return; }
         if (p == "get")
@@ -381,7 +383,7 @@ class Shell
         }
         if (inst)
         {
-            T("Heading").Text = "Uninstall or update a program"; T("Sub").Text = "To uninstall a program, select it from the list and then click Uninstall or Update.";
+            T("Heading").Text = "Uninstall or update a program"; T("Sub").Text = "To uninstall or update a program, select it from the list and then click Uninstall or Update.";
             Busy("Looking for installed programs..."); bool ok = await LoadInstalled(); if (me != turn) return; Done();
             foreach (var x in installed.Values.OrderBy(x => x.Name, StringComparer.CurrentCultureIgnoreCase)) Add(x);
             if (!ok) T("Empty").Text = "The list of installed programs couldn't be read.";
@@ -435,12 +437,31 @@ class Shell
         }
     }
 
+    // winget doesn't list programs that came from the Microsoft Store, and their ordinary installers refuse to run next to them.
+    static bool FromStore(string name)
+    {
+        using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages"))
+            return k != null && k.GetSubKeyNames().Any(n => { using (var s = k.OpenSubKey(n)) return s != null && Same(Native.Text(s.GetValue("DisplayName") as string), name); });
+    }
+    static bool Same(string store, string name) { return store != null && (store.Equals(name, StringComparison.OrdinalIgnoreCase) || store.StartsWith(name + " - ", StringComparison.OrdinalIgnoreCase)); }
+    // The installer's own last message, when winget only names its log file.
+    static string Reason(string all, string last)
+    {
+        try
+        {
+            var m = Regex.Match(all, @"[A-Za-z]:\\[^\r\n]+?\.log"); if (!m.Success || !File.Exists(m.Value) || new FileInfo(m.Value).Length > 4000000) return last;
+            string line = File.ReadAllLines(m.Value).LastOrDefault(l => Regex.IsMatch(l, @"^\S+ E \[")); if (line == null) return last;
+            line = line.Substring(line.IndexOf(']') + 1).Trim(); return line.Length < 5 || line.Length > 400 ? last : line;
+        }
+        catch (Exception) { return last; }
+    }
+
     Prog Sel { get { return F<ListView>("List").SelectedItem as Prog; } }
     void Buttons()
     {
         var p = Sel; bool has = p != null && installed.ContainsKey(p.Id);
         B("BInstall").IsEnabled = p != null && !has && !working; B("BUninstall").IsEnabled = p != null && !working;
-        B("BUpdate").IsEnabled = p != null && has && installed[p.Id].Available != "" && !working; web = null; B("BWeb").IsEnabled = false;
+        B("BUpdate").IsEnabled = p != null && has && installed[p.Id].Available != "" && !working; Show(B("DUpdate"), B("BUpdate").IsEnabled); web = null; B("BWeb").IsEnabled = false;
     }
     void Summary(string a, string b) { if (Sel == null) { T("DName").Text = a; T("DInfo").Text = b; T("DText").Text = ""; } }
     void Busy(string s) { T("DName").Text = s; T("DInfo").Text = T("DText").Text = ""; Show(F<UIElement>("Busy"), true); }
@@ -476,6 +497,7 @@ class Shell
                 {
                     await LoadInstalled(); Prog had; // the list may still be loading when Install is clicked
                     if (installed.TryGetValue(p.Id, out had)) { MessageBox.Show(w, p.Name + " is already installed on this computer." + (had.Available == "" ? "" : "\n\nTo get version " + had.Available + ", click Update."), title, MessageBoxButton.OK, MessageBoxImage.Information); return; }
+                    if (p.Source == "winget" && FromStore(p.Name)) { MessageBox.Show(w, p.Name + " is already installed on this computer from the Microsoft Store.\n\nTo install this version instead, uninstall that one first.", title, MessageBoxButton.OK, MessageBoxImage.Information); return; }
                 }
                 string t = await Info(p);
                 string lic = Field(t, "License"), licUrl = Field(t, "License Url"), from = Field(t, "Installer Url"); Uri u;
@@ -490,7 +512,7 @@ class Shell
             var r = await Winget.Run(verb + " --id " + p.Id + " -e --source " + p.Source + extra, s => { last = s; w.Dispatcher.BeginInvoke((Action)(() => T("DInfo").Text = s)); });
             if (r.Item1 == 0) MessageBox.Show(w, p.Name + (verb == "uninstall" ? " was removed." : verb == "install" ? " was installed." : " was updated."), title, MessageBoxButton.OK, MessageBoxImage.Information);
             else if (r.Item1 == unchecked((int)0x8A15002B)) MessageBox.Show(w, p.Name + " is already installed and up to date.", title, MessageBoxButton.OK, MessageBoxImage.Information);
-            else MessageBox.Show(w, p.Name + " couldn't be " + (verb == "uninstall" ? "removed" : verb == "install" ? "installed" : "updated") + ".\n\n" + last + "\nError code: " + r.Item1.ToString("X8"), title, MessageBoxButton.OK, MessageBoxImage.Error);
+            else MessageBox.Show(w, p.Name + " couldn't be " + (verb == "uninstall" ? "removed" : verb == "install" ? "installed" : "updated") + ".\n\n" + Reason(r.Item2, last) + "\n\nError code: " + r.Item1.ToString("X8"), title, MessageBoxButton.OK, MessageBoxImage.Error);
         }
         catch (Exception e) { MessageBox.Show(w, e.Message, title, MessageBoxButton.OK, MessageBoxImage.Error); }
         finally { working = false; Done(); }

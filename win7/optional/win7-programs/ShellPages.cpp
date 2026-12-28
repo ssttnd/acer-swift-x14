@@ -74,15 +74,13 @@ static void Fill(HWND host, const std::wstring& page) {
     if (CreateProcessW(Exe().c_str(), &cmd[0], nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) { AllowSetForegroundWindow(pi.dwProcessId); CloseHandle(pi.hThread); CloseHandle(pi.hProcess); }
 }
 
-struct View final : Unk, IShellView, IExplorerPaneVisibility {
+struct View final : Unk, IShellView {
     IShellBrowser* site = nullptr; HWND wnd = nullptr; PIDLIST_ABSOLUTE base; std::wstring page; FOLDERSETTINGS fs{FVM_ICON, 0};
     View(PCIDLIST_ABSOLUTE b, const std::wstring& p) : base(ILCloneFull(b)), page(p) {}
     ~View() { if (site) site->Release(); ILFree(base); }
     REFS
     STDMETHODIMP QueryInterface(REFIID i, void** o) { if (i == IID_IUnknown || i == IID_IOleWindow || i == IID_IShellView) { *o = (IShellView*)this; AddRef(); return S_OK; }
-        if (i == __uuidof(IExplorerPaneVisibility)) { *o = (IExplorerPaneVisibility*)this; AddRef(); return S_OK; } LogIid(L"view?", i); *o = nullptr; return E_NOINTERFACE; }
-    // No folder list, command bar or details pane, like the other Control Panel pages.
-    STDMETHODIMP GetPaneState(REFEXPLORERPANE, EXPLORERPANESTATE* s) { *s = EPS_DEFAULT_OFF | EPS_FORCE; return S_OK; }
+        LogIid(L"view?", i); *o = nullptr; return E_NOINTERFACE; }
     STDMETHODIMP GetWindow(HWND* h) { *h = wnd; return wnd ? S_OK : E_FAIL; }
     STDMETHODIMP ContextSensitiveHelp(BOOL) { return E_NOTIMPL; }
     STDMETHODIMP TranslateAccelerator(MSG*) { return S_FALSE; }
@@ -133,7 +131,19 @@ struct View final : Unk, IShellView, IExplorerPaneVisibility {
     }
 };
 
-struct PageFolder final : Unk, IShellFolder2, IPersistFolder2 {
+// Explorer asks the folder which parts its window has. The interfaces are not documented: this is the object Explorer itself
+// makes when a folder has no answer, only with another kind of window: just the page, without the folder list, command bar and details pane.
+static const IID kLayout = {0x176c11b1, 0x4302, 0x4164, {0x84, 0x30, 0xd5, 0xa9, 0xf0, 0xee, 0xac, 0xdb}};
+static const CLSID kCommonLayout = {0xc206f324, 0xbb45, 0x4765, {0x93, 0xff, 0x3b, 0xca, 0x73, 0x06, 0xff, 0x2e}};
+struct __declspec(novtable) ICommonLayout : IUnknown { virtual HRESULT WINAPI SetKind(int kind) = 0; };
+static const IID kCommonLayoutIid = {0xd72ff553, 0xae8f, 0x4dae, {0x9e, 0xe8, 0x83, 0x3a, 0x9e, 0x02, 0x5c, 0xb0}};
+static HRESULT Layout(void** o) {
+    ICommonLayout* c; HRESULT h = CoCreateInstance(kCommonLayout, nullptr, CLSCTX_INPROC_SERVER, kCommonLayoutIid, (void**)&c); if (FAILED(h)) return h;
+    h = c->SetKind(16); if (SUCCEEDED(h)) h = c->QueryInterface(kLayout, o); c->Release(); Log(L"layout %x", h); return h;
+}
+
+struct PageFolder final
+ : Unk, IShellFolder2, IPersistFolder2 {
     CLSID id; PIDLIST_ABSOLUTE pidl = nullptr; std::wstring page;
     explicit PageFolder(REFCLSID c) : id(c), page(IsEqualCLSID(c, kUpdate) ? L"update" : L"get") {}
     ~PageFolder() { ILFree(pidl); }
@@ -161,7 +171,8 @@ struct PageFolder final : Unk, IShellFolder2, IPersistFolder2 {
     STDMETHODIMP BindToStorage(PCUIDLIST_RELATIVE, IBindCtx*, REFIID, void** o) { *o = nullptr; return E_NOTIMPL; }
     STDMETHODIMP CompareIDs(LPARAM, PCUIDLIST_RELATIVE a, PCUIDLIST_RELATIVE b) { auto x = Mine(a), y = Mine(b); int r = x && y ? lstrcmpiW(Text(x).c_str(), Text(y).c_str()) : (x != nullptr) - (y != nullptr); return MAKE_HRESULT(SEVERITY_SUCCESS, 0, (USHORT)(short)r); }
     STDMETHODIMP CreateViewObject(HWND, REFIID i, void** o) {
-        *o = nullptr; if (i != IID_IShellView) { LogIid(L"viewobject", i); return E_NOINTERFACE; }
+        *o = nullptr; if (i == kLayout) return Layout(o);
+        if (i != IID_IShellView) { LogIid(L"viewobject", i); return E_NOINTERFACE; }
         auto v = new (std::nothrow) View(pidl, page); if (!v) return E_OUTOFMEMORY; HRESULT h = v->QueryInterface(i, o); v->Release(); return h;
     }
     STDMETHODIMP GetAttributesOf(UINT, PCUITEMID_CHILD_ARRAY, SFGAOF* a) { *a &= SFGAO_FOLDER | SFGAO_BROWSABLE; return S_OK; }

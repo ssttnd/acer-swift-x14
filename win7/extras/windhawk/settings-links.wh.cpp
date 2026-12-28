@@ -1,8 +1,8 @@
 // ==WindhawkMod==
 // @id              settings-links
-// @name            Settings links open Control Panel
-// @description     ms-settings: links open the matching Windows 7 Control Panel page instead of the Windows 10 Settings app
-// @version         1.0.0
+// @name            Settings links and Store programs
+// @description     ms-settings: links open the matching Windows 7 Control Panel page, and Store programs start from the Windows 7 taskbar
+// @version         1.1.0
 // @author          ssttnd
 // @include         *
 // @exclude         dwm.exe
@@ -17,6 +17,9 @@
 /*
 One hook on ShellExecuteEx, which programs and Windows itself use to open links. A page that has no Windows 7
 counterpart (privacy, for example) still opens in Settings, so nothing becomes unreachable.
+
+Jump list entries of Store programs name a package (Family_publisher!App) instead of a file. The Windows 7 taskbar passes
+that name on as a file and "Windows can't open this file" appears; here the package is started with the entry's arguments.
 */
 // ==/WindhawkModReadme==
 
@@ -49,10 +52,37 @@ bool Find(PCWSTR link, WCHAR (&args)[100]) {
     return false;
 }
 
+// "Family_1234567890abc!App", possibly behind a folder that the shell put in front; a real file with such a name is left alone.
+PCWSTR StoreApp(PCWSTR file) {
+    if (!file) return nullptr;
+    PCWSTR name = PathFindFileNameW(file), bang = StrChrW(name, L'!'), us = StrChrW(name, L'_');
+    if (!bang || !us || bang - us != 14 || !bang[1] || lstrlenW(name) > 200) return nullptr;
+    for (PCWSTR c = us + 1; c < bang; c++) if (!((*c >= L'0' && *c <= L'9') || (*c >= L'a' && *c <= L'z'))) return nullptr;
+    return PathFileExistsW(file) ? nullptr : name;
+}
+
+// IApplicationActivationManager, reached without linking ole32 into every program.
+struct Activator : IUnknown { virtual HRESULT STDMETHODCALLTYPE ActivateApplication(PCWSTR id, PCWSTR args, int options, DWORD* pid) = 0; };
+bool StartStoreApp(PCWSTR id, PCWSTR args) {
+    static const GUID cls = {0x45BA127D, 0x10A8, 0x46EA, {0x8A, 0xB7, 0x56, 0xEA, 0x90, 0x78, 0x94, 0x3C}}, iid = {0x2E941141, 0x7F97, 0x4756, {0xBA, 0x1D, 0x9D, 0xEC, 0xDE, 0x89, 0x4A, 0x3D}};
+    HMODULE m = LoadLibraryExW(L"ole32.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32); if (!m) return false;
+    auto init = (HRESULT(WINAPI*)(void*, DWORD))GetProcAddress(m, "CoInitializeEx"); auto uninit = (void(WINAPI*)())GetProcAddress(m, "CoUninitialize");
+    auto create = (HRESULT(WINAPI*)(REFGUID, IUnknown*, DWORD, REFGUID, void**))GetProcAddress(m, "CoCreateInstance");
+    if (!init || !uninit || !create) return false;
+    HRESULT co = init(nullptr, 2), hr; Activator* a = nullptr; DWORD pid = 0;
+    hr = create(cls, nullptr, CLSCTX_ALL, iid, (void**)&a);
+    if (SUCCEEDED(hr)) { AllowSetForegroundWindow(ASFW_ANY); hr = a->ActivateApplication(id, args, 0, &pid); a->Release(); }
+    if (SUCCEEDED(co)) uninit();
+    Wh_Log(L"%s %s: %08X", id, args ? args : L"", hr);
+    return SUCCEEDED(hr);
+}
+
 using ShellExecuteExW_t = decltype(&ShellExecuteExW);
 ShellExecuteExW_t ShellExecuteExW_Original;
 BOOL WINAPI ShellExecuteExW_Hook(SHELLEXECUTEINFOW* s) {
     WCHAR args[100];
+    if (s && s->cbSize == sizeof(*s) && (s->fMask & SEE_MASK_INVOKEIDLIST) != SEE_MASK_IDLIST)
+        if (PCWSTR id = StoreApp(s->lpFile); id && StartStoreApp(id, s->lpParameters)) { s->hInstApp = (HINSTANCE)33; s->hProcess = nullptr; return TRUE; }
     if (!s || s->cbSize != sizeof(*s) || (s->fMask & SEE_MASK_INVOKEIDLIST) == SEE_MASK_IDLIST || !Find(s->lpFile, args)) return ShellExecuteExW_Original(s);
     SHELLEXECUTEINFOW c = *s;
     c.fMask &= ~(SEE_MASK_INVOKEIDLIST | SEE_MASK_CLASSKEY); c.lpVerb = nullptr; c.lpFile = L"control.exe"; c.lpParameters = args; c.lpDirectory = nullptr;
