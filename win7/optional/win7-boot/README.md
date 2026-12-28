@@ -15,14 +15,16 @@ Any key skips the screens. What the check really does:
 
 A problem stops the screen for 15 seconds or until a key is pressed; Windows then starts as usual. The log is `\EFI\Win7Boot\boot.log` on the EFI partition.
 
-"Press any key to skip", "Read test", the figures after "OK" and the bottom line are our own. The animation runs only until the Windows kernel starts; a program cannot draw after that. The firmware's own logo comes before any program and stays.
+"Press any key to skip", "Read test", the figures after "OK" and the bottom line are our own. The animation is the original: 105 frames, 15 a second, 0-59 once and 60-104 over and over. It runs only until the Windows kernel starts; a boot program cannot draw after that. The firmware's own logo comes before any program and stays.
 
 ## Building and installing
 
 ```powershell
-.\Make-Assets.ps1 -Rom P7P55D-ASUS-2003.ROM -Frames frames.bin
+.\Make-Assets.ps1 -Rom P7P55D-ASUS-2003.ROM -Frames <folder with flag0.png ... flag104.png>
 .\build.ps1
 .\Install-Win7Boot.ps1          # adds the line last, keeps the order of the others; -Remove takes it away
 ```
+
+The line has its own Windows entry, a copy of the usual one with `bootux disabled`, so the Windows 10 start picture with the maker's logo should not appear; the usual entry is not changed.
 
 Secure Boot must be off. The boot settings are saved to `Win7Tools\win7-originals\boot` first. `test.c` runs the same code as a Windows program on a pretend firmware and saves pictures.

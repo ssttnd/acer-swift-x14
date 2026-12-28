@@ -11,12 +11,23 @@ function Get-Mine{ $id=$null; foreach($l in (bcdedit /enum firmware)){ if($l -ma
 New-Item -ItemType Directory -Force $Backup | Out-Null; $stamp=Get-Date -Format yyyyMMdd-HHmmss
 bcdedit /export "$Backup\BCD-$stamp" | Out-Null; if($LASTEXITCODE){ throw 'backup failed' }; bcdedit /enum all | Out-File "$Backup\entries-$stamp.txt" -Encoding utf8
 $before=@(Get-Order); $mine=@(Get-Mine)
-if($Remove){ foreach($i in $mine){ bcdedit /delete $i | Out-Null }; if([IO.Directory]::Exists($dir)){ [IO.Directory]::Delete($dir,$true) }; 'removed'; return }
+if($Remove){ foreach($i in $mine){ $own=[regex]::Match((bcdedit /enum $i /v | Out-String),'(?m)^default\s+(\{.+?\})').Groups[1].Value; if($own -and (bcdedit /enum $own | Out-String) -match 'Windows 7 boot screen'){ bcdedit /delete $own | Out-Null }; bcdedit /delete $i | Out-Null }; if([IO.Directory]::Exists($dir)){ [IO.Directory]::Delete($dir,$true) }; 'removed'; return }
 [IO.Directory]::CreateDirectory($dir) | Out-Null; [IO.File]::Copy("$PSScriptRoot\Win7Boot.efi","$dir\Win7Boot.efi",$true)
 if(-not $mine){
   $id=[regex]::Match((bcdedit /copy '{bootmgr}' /d $name | Out-String),'\{[0-9a-fA-F-]{36}\}').Value; if(-not $id){ throw 'could not create the entry' }
   bcdedit /set $id path $path | Out-Null; if($LASTEXITCODE){ bcdedit /delete $id | Out-Null; throw 'could not set the path' }
   bcdedit /set '{fwbootmgr}' displayorder $id /addlast | Out-Null; $mine=@($id)
 }
+# Windows gets its own boot entry for this line only: a copy of the usual one, without the Windows 10 start picture.
+$osName='Windows 10 (Windows 7 boot screen)'; $boot="$mine"
+$usual=[regex]::Match((bcdedit /enum '{bootmgr}' /v | Out-String),'(?m)^default\s+(\{.+?\})').Groups[1].Value; if(-not $usual){ throw 'usual Windows entry not found' }
+$own=[regex]::Match((bcdedit /enum $boot /v | Out-String),'(?m)^default\s+(\{.+?\})').Groups[1].Value
+if(-not $own -or $own -eq $usual){
+  $own=[regex]::Match((bcdedit /copy $usual /d $osName | Out-String),'\{[0-9a-fA-F-]{36}\}').Value; if(-not $own){ throw 'could not copy the Windows entry' }
+  bcdedit /set '{bootmgr}' default $usual | Out-Null; bcdedit /displayorder $own /remove | Out-Null   # no second line in the usual boot menu
+  bcdedit /set $boot default $own | Out-Null; bcdedit /set $boot displayorder $own | Out-Null; bcdedit /set $boot timeout 0 | Out-Null
+}
+bcdedit /set $own bootux disabled | Out-Null; if($LASTEXITCODE){ throw 'could not set bootux' }
+"own Windows entry $own, usual $usual"
 $after=@(Get-Order); "entry $mine"; "before: $before"; "after:  $after"
 if((@($after | ? { $_ -notin $mine }) -join ' ') -ne (@($before | ? { $_ -notin $mine }) -join ' ')){ Write-Warning 'the order of the other entries changed, compare with the backup' } else { 'the other entries are as before' }

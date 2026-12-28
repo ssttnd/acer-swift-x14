@@ -99,11 +99,13 @@ static void Orb(void) {
         }
     }
     G->blt(G, buf, 2, 0, 0, (W - n) / 2, 290 * H / 768, n, n, 0);
-    if (++frame == 60) frame = 37;  // the flag goes on glowing
+    if (++frame == 105) frame = 60;  // 0-59 once, 60-104 over and over, 15 a second: as in Windows 7
 }
 // Goes on while Windows Boot Manager reads its files, as long as the firmware's timer runs. Stops if somebody changes the screen mode, and after 20 s.
 static void* timer; static u32 ticks;
-static void Tick(void* e, void* c) { (void)c; if (G->mode->info->w != W || G->mode->info->h != H || ++ticks > 240) { B->setTimer(e, 0, 0); return; } Orb(); }
+static void Tick(void* e, void* c) { (void)c; if (G->mode->info->w != W || G->mode->info->h != H || ++ticks > 300) { B->setTimer(e, 0, 0); return; } Orb(); }
+
+static u64 Tsc(void) { u32 a, d; __asm__ volatile("rdtsc" : "=a"(a), "=d"(d)); return (u64)d << 32 | a; }
 
 static void SaveLog(void* device) {
     Fs* fs; File *root, *f; u64 n = logLen;
@@ -215,14 +217,18 @@ St efi_main(void* image, Sys* sys) {
     void* next = 0; s = B->load(0, image, (Path*)full, 0, 0, &next); Log("load Windows Boot Manager", s);
     if (ERR(s)) { SaveLog(self->device); return s; }
 
+    // our line of the boot menu carries the id of its own boot settings ("BCDOBJECT={...}"): with it Windows starts by them and not by the usual ones
+    Loaded* child; if (!ERR(B->protocol(next, &kLoaded, (void**)&child))) { child->optSize = self->optSize; child->options = self->options; Log("size of the settings id", self->optSize); }
     if (!ERR(B->locate(&kGop, 0, (void**)&G))) {
         W = G->mode->info->w; H = G->mode->info->h; Log("screen", (u64)W << 32 | H); orbSize = 200 * H / 768; side = orbSize > 160 * kx ? orbSize : 160 * kx; kx = ky = H / 480 ? H / 480 : 1;
         if (H >= 480 && !ERR(B->alloc(4, (u64)side * side * 4, (void**)&buf))) {
             const Px black = {0, 0, 0, 0}; u32 k; while (!ERR(S->in->read(S->in, &k))) {} Fill(0, 0, W, H, black); Check(); Log("check done, skipped", skip); Fill(0, 0, W, H, black);
             Cover(title, 536, 255); Cover(copyright, 727, 127);
-            if (skip) frame = 37; else while (frame < 48 && !skip) { Orb(); Wait(70); }
+            u64 t = Tsc(); B->stall(10000); u64 perMs = (Tsc() - t) / 10 + 1;
+            while (frame < 60 && !skip) { t = Tsc(); Orb(); u64 ms = (Tsc() - t) / perMs; if (ms < 67) Wait(67 - (u32)ms); }
+            if (skip) { frame = 60; Orb(); }
             Log("animation frame", frame);
-            s = B->createEvent(0x80000200, 8, Tick, 0, &timer); if (!ERR(s)) s = B->setTimer(timer, 1, 830000); Log("timer", s);
+            s = B->createEvent(0x80000200, 8, Tick, 0, &timer); if (!ERR(s)) s = B->setTimer(timer, 1, 666667); Log("timer", s);
         }
     }
     SaveLog(self->device); B->watchdog(300, 0, 0, 0);

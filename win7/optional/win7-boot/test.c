@@ -4,12 +4,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-__declspec(dllimport) void* __stdcall VirtualAlloc(void*, u64, u32, u32); __declspec(dllimport) int __stdcall VirtualFree(void*, u64, u32); __declspec(dllimport) u32 __stdcall GetSystemFirmwareTable(u32, u32, void*, u32);
+__declspec(dllimport) void* __stdcall VirtualAlloc(void*, u64, u32, u32); __declspec(dllimport) int __stdcall VirtualFree(void*, u64, u32); __declspec(dllimport) void __stdcall Sleep(u32); __declspec(dllimport) u32 __stdcall GetSystemFirmwareTable(u32, u32, void*, u32);
 static Px* fb; static const char* dir; static int isBad, chunksLeft = 16, started, reads, frees; static u64 ms; static Notify tick;
 static void Save(const char* n) { char p[400]; sprintf(p, "%s\\%s.bmp", dir, n); FILE* f = fopen(p, "wb"); u8 h[54] = {'B', 'M'}; *(u32*)(h + 2) = 54 + W * H * 4; h[10] = 54; h[14] = 40; *(u32*)(h + 18) = W; *(int*)(h + 22) = -(int)H; h[26] = 1; h[28] = 32; fwrite(h, 1, 54, f); fwrite(fb, 4, W * H, f); fclose(f); }
-static St Blt(Gop* g, Px* b, u32 op, u64 sx, u64 sy, u64 dx, u64 dy, u64 w, u64 h, u64 delta) { (void)g; (void)sx; (void)sy; (void)delta; if (dx + w > W || dy + h > H) { printf("OUTSIDE THE SCREEN %llu %llu %llu %llu\n", dx, dy, w, h); exit(2); } if (op == 2 && w * h > (u64)side * side) { puts("BUFFER TOO SMALL"); exit(2); } for (u64 y = 0; y < h; y++) for (u64 x = 0; x < w; x++) fb[(dy + y) * W + dx + x] = op ? b[y * w + x] : *b; return 0; }
+static St Blt(Gop* g, Px* b, u32 op, u64 sx, u64 sy, u64 dx, u64 dy, u64 w, u64 h, u64 delta) { (void)g; (void)sx; (void)sy; (void)delta; if (dx + w > W || dy + h > H) { printf("OUTSIDE THE SCREEN %llu %llu %llu %llu\n", dx, dy, w, h); exit(2); } if (op == 2 && w * h > (u64)side * side) { puts("BUFFER TOO SMALL"); exit(2); } if (op == 1) { for (u64 y = 0; y < h; y++) memcpy(b + y * w, fb + (sy + y) * W + sx, w * 4); return 0; } for (u64 y = 0; y < h; y++) for (u64 x = 0; x < w; x++) fb[(dy + y) * W + dx + x] = op ? b[y * w + x] : *b; return 0; }
 static St NoKey(Input* i, u32* k) { (void)i; (void)k; return 1ull << 63 | 6; }
-static St Stall(u64 us) { static u64 next; ms += us / 1000; if (ms >= next) { char n[40]; sprintf(n, "f%06llu", ms); Save(n); next += 400; } return 0; }
+static St Stall(u64 us) { static u64 next; ms += us / 1000; Sleep((u32)(us / 1000)); if (ms >= next) { char n[40]; sprintf(n, "f%06llu", ms); Save(n); next += 400; } return 0; }
 static St Alloc(u32 t, u64 n, void** p) { (void)t; *p = malloc(n); return 0; } static St Free(void* p) { free(p); return 0; }
 static St Pages(u32 how, u32 t, u64 n, u64* at) { (void)how; (void)t; if (n > 1000 && !chunksLeft--) return 1ull << 63 | 9; *at = (u64)VirtualAlloc(0, n * 4096, 0x3000, 4); return *at ? 0 : 1ull << 63 | 9; }
 static St FreeP(u64 at, u64 n) { (void)n; frees++; return VirtualFree((void*)at, 0, 0x8000) ? 0 : 1ull << 63; }
@@ -29,6 +29,6 @@ int main(int c, char** v) {
     dir = v[1]; isBad = c > 2; gi.w = 2880; gi.h = 1800; gm.info = &gi; gop.mode = &gm; gop.blt = Blt; fb = calloc(2880 * 1800, 4);
     u32 n = GetSystemFirmwareTable(0x52534d42, 0, 0, 0); u8* t = malloc(n); GetSystemFirmwareTable(0x52534d42, 0, t, n); static u8 entry[24]; *(u32*)(entry + 12) = n - 8; *(u8**)(entry + 16) = t + 8;
     static Boot b; b.allocPages = Pages; b.freePages = FreeP; b.alloc = Alloc; b.free = Free; b.createEvent = Event; b.setTimer = Timer; b.closeEvent = Close; b.protocol = Prot; b.load = Load; b.start = Start; b.stall = Stall; b.watchdog = Dog; b.handles = Handles; b.locate = Locate;
-    static Input in = {0, NoKey, 0}; static struct { Guid id; void* p; } tab; tab.id = kSm3; tab.p = entry; Sys s = {{0}, 0, 0, 0, &in, 0, 0, 0, 0, 0, &b, 1, (void*)&tab}; St r = efi_main(0, &s);
+    static Input in = {0, NoKey, 0}; static struct { Guid id; void* p; } tab[1]; tab[0].id = kSm3; tab[0].p = entry; Sys s = {{0}, 0, 0, 0, &in, 0, 0, 0, 0, 0, &b, 1, (void*)tab}; St r = efi_main(0, &s);
     printf("result %llx, started %d, block reads %d, chunks freed %d, screens lasted %llu ms\n%.*s", r, started, reads, frees, ms, (int)logLen, logText); return !started;
 }
