@@ -2,7 +2,7 @@
 // @id              firefox-thin-borders
 // @name            Firefox thin window borders
 // @description     Removes the wide left/right/bottom window borders Firefox 135+ keeps when it draws its own title bar (custom themes like Geckium)
-// @version         1.0.17
+// @version         1.0.23
 // @include         firefox.exe
 // @architecture    x86-64
 // @compilerOptions -luser32 -lcomctl32 -lgdi32 -luxtheme
@@ -40,9 +40,15 @@ static void HideSystemCaption(HWND hWnd) {
 }
 
 static const UINT_PTR kMaxFixTimer = 0x4642;  // 'FB'
+static const UINT_PTR kRestoreTimer = 0x4643;
 
 // Make Firefox recompute its non-client layout for the current window state.
+static bool g_inRecalc = false;
+static bool g_shrinkClient = false;  // client 1px shorter while set
+
 static void RecalcFrame(HWND hWnd) {
+    if (g_inRecalc) return;
+    g_inRecalc = true;
     HideSystemCaption(hWnd);
     SetWindowPos(hWnd, nullptr, 0, 0, 0, 0,
                  SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER |
@@ -52,8 +58,10 @@ static void RecalcFrame(HWND hWnd) {
     RECT w;
     GetWindowRect(hWnd, &w);
     const UINT f = SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER;
-    SetWindowPos(hWnd, nullptr, 0, 0, w.right - w.left, w.bottom - w.top - 1, f);
-    SetWindowPos(hWnd, nullptr, 0, 0, w.right - w.left, w.bottom - w.top, f);
+    g_shrinkClient = true;
+    SetWindowPos(hWnd, nullptr, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    // The size goes back on a timer: Firefox must paint the smaller size first.
+    SetTimer(hWnd, kRestoreTimer, 120, nullptr);
 }
 
 static bool IsTargetWindow(HWND hWnd) {
@@ -318,17 +326,12 @@ static LRESULT CALLBACK SubclassProc(HWND hWnd, UINT uMsg, WPARAM wParam,
             // width, the system caption showing above it). Recalculating the
             // frame once fixes it; the property keeps it to one pass per
             // maximize.
-            bool zoomed = wParam == SIZE_MAXIMIZED;
-            bool done = GetPropW(hWnd, L"FxThinBordersMaxFixed") != nullptr;
-            if (zoomed && !done) {
-                SetPropW(hWnd, L"FxThinBordersMaxFixed", reinterpret_cast<HANDLE>(1));
+            // Every maximize: recalc right away and again once a drag/snap has
+            // settled. g_inRecalc keeps the 1px nudge from re-triggering this.
+            if (wParam == SIZE_MAXIMIZED && !g_inRecalc) {
                 HideSystemCaption(hWnd);
                 PostMessageW(hWnd, WM_APP + 0x4F, 0, 0);
-                // Aero Snap (dragging to the top edge) maximizes while the
-                // move loop is still running; recalc again once it settles.
                 SetTimer(hWnd, kMaxFixTimer, 250, nullptr);
-            } else if (!zoomed && done) {
-                RemovePropW(hWnd, L"FxThinBordersMaxFixed");
             }
             return res;
         }
@@ -336,6 +339,13 @@ static LRESULT CALLBACK SubclassProc(HWND hWnd, UINT uMsg, WPARAM wParam,
             RecalcFrame(hWnd);
             return 0;
         case WM_TIMER:
+            if (wParam == kRestoreTimer) {
+                KillTimer(hWnd, kRestoreTimer);
+                g_shrinkClient = false;
+                SetWindowPos(hWnd, nullptr, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+                g_inRecalc = false;
+                return 0;
+            }
             if (wParam == kMaxFixTimer) {
                 KillTimer(hWnd, kMaxFixTimer);
                 if (IsZoomed(hWnd)) RecalcFrame(hWnd);
@@ -366,6 +376,11 @@ static LRESULT CALLBACK SubclassProc(HWND hWnd, UINT uMsg, WPARAM wParam,
             if (IsZoomed(hWnd)) return DefWindowProcW(hWnd, uMsg, wParam, -1);
             break;
         case WM_NCCALCSIZE:
+            if (wParam && g_shrinkClient && IsZoomed(hWnd)) {
+                LRESULT res = DefSubclassProc(hWnd, uMsg, wParam, lParam);
+                reinterpret_cast<NCCALCSIZE_PARAMS*>(lParam)->rgrc[0].bottom -= 1;
+                return res;
+            }
             if (wParam && !IsZoomed(hWnd)) {
                 auto* p = reinterpret_cast<NCCALCSIZE_PARAMS*>(lParam);
                 RECT win = p->rgrc[0];
