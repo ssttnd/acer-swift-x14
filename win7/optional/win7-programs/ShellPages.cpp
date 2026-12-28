@@ -137,9 +137,30 @@ static const IID kLayout = {0x176c11b1, 0x4302, 0x4164, {0x84, 0x30, 0xd5, 0xa9,
 static const CLSID kCommonLayout = {0xc206f324, 0xbb45, 0x4765, {0x93, 0xff, 0x3b, 0xca, 0x73, 0x06, 0xff, 0x2e}};
 struct __declspec(novtable) ICommonLayout : IUnknown { virtual HRESULT WINAPI SetKind(int kind) = 0; };
 static const IID kCommonLayoutIid = {0xd72ff553, 0xae8f, 0x4dae, {0x9e, 0xe8, 0x83, 0x3a, 0x9e, 0x02, 0x5c, 0xb0}};
+// The definition itself: Explorer takes the parts of its window from this text. The stock text also has the folder list, the details pane
+// and the preview pane; here is only the page.
+struct __declspec(novtable) ILayout : IUnknown { virtual HRESULT WINAPI GetText(IStream** s) = 0; virtual HRESULT WINAPI Other(const void* id, int* found, void** o) = 0; };
+struct PageLayout final : Unk, ILayout {
+    ILayout* stock; explicit PageLayout(ILayout* s) : stock(s) {}
+    ~PageLayout() { stock->Release(); }
+    REFS
+    STDMETHODIMP QueryInterface(REFIID i, void** o) { if (i == IID_IUnknown || i == kLayout) { *o = (ILayout*)this; AddRef(); return S_OK; } LogIid(L"layout?", i); *o = nullptr; return E_NOINTERFACE; }
+    STDMETHODIMP GetText(IStream** o) {
+        static const WCHAR t[] = L"<duixml>\r\n<Element resid=\"FolderLayout\" layout=\"shellborderlayout()\" sheet=\"genericlayoutstyle\">\r\n"
+            L"<Element id=\"atom(ViewHostContainer)\" layoutpos=\"Client\" sheet=\"genericlayoutstyle\" layout=\"filllayout()\">\r\n"
+            L"<ViewHost id=\"atom(clientviewhost)\" layout=\"borderlayout()\">\r\n</ViewHost>\r\n</Element>\r\n</Element>\r\n</duixml>\r\n";
+        IUnknown* u = nullptr; HRESULT h = stock->GetText((IStream**)&u); if (FAILED(h) || !u) return h;
+        IStream* s = nullptr; LARGE_INTEGER z{}; ULARGE_INTEGER n; n.QuadPart = sizeof t; ULONG w = 0;
+        // any refusal leaves the stock text
+        if (SUCCEEDED(u->QueryInterface(IID_PPV_ARGS(&s)))) { HRESULT a = s->SetSize(n), b = s->Seek(z, STREAM_SEEK_SET, nullptr), c = s->Write(t, sizeof t, &w); s->Seek(z, STREAM_SEEK_SET, nullptr); Log(L"text %x %x %x", a, b, c); (void)a; (void)b; (void)c; s->Release(); }
+        *o = (IStream*)u; return h;
+    }
+    STDMETHODIMP Other(const void* id, int* found, void** o) { return stock->Other(id, found, o); }
+};
 static HRESULT Layout(void** o) {
     ICommonLayout* c; HRESULT h = CoCreateInstance(kCommonLayout, nullptr, CLSCTX_INPROC_SERVER, kCommonLayoutIid, (void**)&c); if (FAILED(h)) return h;
-    h = c->SetKind(16); if (SUCCEEDED(h)) h = c->QueryInterface(kLayout, o); c->Release(); Log(L"layout %x", h); return h;
+    h = c->SetKind(16); ILayout* l = nullptr; if (SUCCEEDED(h)) h = c->QueryInterface(kLayout, (void**)&l); c->Release();
+    if (SUCCEEDED(h)) { auto p = new (std::nothrow) PageLayout(l); *o = p ? (ILayout*)p : l; } Log(L"layout %x", h); return h;
 }
 
 struct PageFolder final
