@@ -51,3 +51,9 @@
 - explorer7: одноразовое окно «build not supported» блокирует запуск (`FirstRunVersionCheck=1`), без `en-US\explorer.exe.mui` он молча завершается, Winlogon сам перезапускает проводник Win11 после kill (`AutoRestartShell=0` на время переключения).
 
 - Defender (MSASCui): при разворачивании ещё ~0,05–0,1 с виден второй контур окна (WPF рисует первый кадр с опозданием).
+- Моды Windhawk под семёрку проверены 2026-12-28. Уже есть в Classic 7 и не нужны: Open with (OpenWithEx), Display,
+  Region, User Accounts, Performance Information, Default Programs, Taskbar properties, экранная клавиатура, гаджеты.
+  Open with из каталога падал в OpenWith.exe. Не ставить: BSDR/logoff (спорят с ConsoleLogon и win7-login-fade),
+  action-center-recreation, window-animations-restorer (спорит с dwm-3d-experiment), snap-and-peek (лезет в dwm рядом с OpenGlass).
+- AutoPlay: стоит `local@win7-classic-autoplay-restorer` 1.2.0 (babamohammed) с нашими правками: убраны перехваты меню и
+  ShellExecute, значки дисков берутся из системы в нужном размере. Лицензии нет, исходник только в ModsSource.

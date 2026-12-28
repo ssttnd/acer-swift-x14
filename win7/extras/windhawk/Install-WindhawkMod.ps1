@@ -45,7 +45,10 @@ function Get-Meta([string]$name) {
 }
 $id       = Get-Meta 'id'
 $version  = Get-Meta 'version'
-$include  = ([regex]::Matches($text, '(?m)^//\s*@include\s+(.+?)\s*$') | ForEach-Object { $_.Groups[1].Value }) -join '|'
+# only the header: a comment further down may contain the same words
+$header   = [regex]::Match($text, '(?s)==WindhawkMod==.*?==/WindhawkMod==').Value
+$exclude  = ([regex]::Matches($header, '(?m)^//\s*@exclude\s+(.+?)\s*$') | ForEach-Object { $_.Groups[1].Value }) -join '|'
+$include  = ([regex]::Matches($header, '(?m)^//\s*@include\s+(.+?)\s*$') | ForEach-Object { $_.Groups[1].Value }) -join '|'
 $arch     = Get-Meta 'architecture'
 $libs     = Get-Meta 'compilerOptions'
 if (-not $id -or -not $version) { throw 'Mod header needs @id and @version.' }
@@ -113,7 +116,7 @@ Set-ItemProperty $key -Name Version -Value $version
 if ($null -eq (Get-ItemProperty $key -Name Disabled -ErrorAction SilentlyContinue)) {
     New-ItemProperty $key -Name Disabled -PropertyType DWord -Value 0 | Out-Null
     New-ItemProperty $key -Name Include -PropertyType String -Value $include | Out-Null
-    New-ItemProperty $key -Name Exclude -PropertyType String -Value '' | Out-Null
+    New-ItemProperty $key -Name Exclude -PropertyType String -Value $exclude | Out-Null
     New-ItemProperty $key -Name Architecture -PropertyType String -Value $(if ($arch) { $arch } else { '' }) -ErrorAction SilentlyContinue | Out-Null
 }
 Set-ItemProperty $key -Name SettingsChangeTime -Type DWord -Value ([int]([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() -band 0x7fffffff))
