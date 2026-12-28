@@ -39,8 +39,8 @@
       <Grid.ColumnDefinitions><ColumnDefinition Width="71"/><ColumnDefinition/><ColumnDefinition Width="207"/></Grid.ColumnDefinitions>
       <Canvas RenderOptions.BitmapScalingMode="HighQuality">
         <Image x:Name="NavPlate" Width="70" Height="29" Canvas.Left="1.5" Canvas.Top="1.5" IsHitTestVisible="False"/>
-        <Button x:Name="Back" Style="{StaticResource Nav}" ToolTip="Back" Canvas.Left="2" Canvas.Top="1.5"><Image Width="27" Height="27"/></Button>
-        <Button x:Name="Forward" Style="{StaticResource Nav}" ToolTip="Forward" Canvas.Left="30" Canvas.Top="1.5"><Image Width="27" Height="27"/></Button>
+        <Button x:Name="Back" Style="{StaticResource Nav}" ToolTip="Back" Canvas.Left="2" Canvas.Top="2"><Image Width="27" Height="27"/></Button>
+        <Button x:Name="Forward" Style="{StaticResource Nav}" ToolTip="Forward" Canvas.Left="30" Canvas.Top="2"><Image Width="27" Height="27"/></Button>
         <Button x:Name="Recent" Style="{StaticResource Nav}" ToolTip="Recent Pages" Canvas.Left="60" Canvas.Top="4"><Rectangle Width="11" Height="24"/></Button>
       </Canvas>
       <Border x:Name="AddressBox" Grid.Column="1" Height="22" Background="#D8FFFFFF" BorderBrush="#A0202428" BorderThickness="1" VerticalAlignment="Top" Margin="0,4.5,0,0">
@@ -54,7 +54,7 @@
       <Border x:Name="SearchBox" Grid.Column="2" Height="22" Background="#D8FFFFFF" BorderBrush="#A0202428" BorderThickness="1" VerticalAlignment="Top" Margin="3,4.5,1,0">
         <Grid><TextBlock x:Name="SearchHint" Text="Search Get Programs" FontStyle="Italic" Foreground="#6D6D6D" Margin="6,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
           <TextBox x:Name="Search" BorderThickness="0" Background="Transparent" Margin="3,0,24,0" VerticalContentAlignment="Center" AutomationProperties.Name="Search"/>
-          <Button x:Name="Go" HorizontalAlignment="Right" ToolTip="Search" Style="{StaticResource Crumb}"><Image x:Name="GoIcon" Width="16" Height="16" Margin="-2,0"/></Button></Grid></Border>
+          <Button x:Name="Go" HorizontalAlignment="Right" ToolTip="Search" Style="{StaticResource Crumb}"><Image x:Name="GoIcon" Width="13.5" Height="13.5" Margin="-1,0"/></Button></Grid></Border>
     </Grid>
     <Border x:Name="Body" Grid.Row="1" BorderBrush="#FF5A6470" BorderThickness="1" Background="White">
       <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="200"/><ColumnDefinition/></Grid.ColumnDefinitions>

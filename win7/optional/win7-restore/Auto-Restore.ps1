@@ -37,7 +37,7 @@ if($sum -notmatch '^total='){ Say 'not done, next start will try again'; exit }
 & "$here\Patch-UxInit.ps1" | select -Last 1 | % { Say "uxinit: $_" }
 if($last -ne $build){
   # addresses cached for the old build crash Explorer
-  Remove-Item 'HKLM:\SOFTWARE\Windhawk\Engine\ModsWritable\local@aerexplorer-mod\SymbolCache' -Recurse -Force -EA SilentlyContinue; Say 'explorer mod address cache cleared'
+  'local@aerexplorer-mod','disk-pie-chart' | % { Remove-Item "HKLM:\SOFTWARE\Windhawk\Engine\ModsWritable\$_\SymbolCache" -Recurse -Force -EA SilentlyContinue }; Say 'explorer mod address caches cleared'
   $new=Get-ChildItem C:\Win7RestoreOld -Directory | ? Name -match '^\d{8}-\d{6}$' | sort Name -Desc | select -First 1
   $e="$($new.FullName)\Windows\explorer.exe"; $g="$env:ProgramFiles\ExplorerGuard"
   if((Test-Path $e) -and (Test-Path $g) -and $new.CreationTime -gt (Get-Date).AddMinutes(-15) -and (Get-AuthenticodeSignature $e).Status -eq 'Valid'){

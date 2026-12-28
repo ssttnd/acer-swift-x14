@@ -129,12 +129,15 @@ static class Native
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr LoadLibraryExW(string f, IntPtr z, uint flags);
     [DllImport("kernel32.dll")] static extern bool FreeLibrary(IntPtr h);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr LoadImageW(IntPtr h, IntPtr name, uint type, int x, int y, uint flags);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "LoadImageW")] static extern IntPtr LoadImageFile(IntPtr h, string file, uint type, int x, int y, uint flags);
     [DllImport("gdi32.dll")] static extern int GetObjectW(IntPtr h, int size, ref BitmapInfo b);
 
     // Pictures of the Explorer navigation bar are strips with equal cells in ExplorerFrame.dll.
-    public static ImageSource[] Strip(int id, int cells)
+    // The Explorer mod keeps versions enlarged with Real-ESRGAN for high DPI (aerexplorer-hidpi\<dpi>\<id>.bmp): "art" is that id, used when there is one for this scale.
+    public static ImageSource[] Strip(int id, int cells, int art = 0, int dpi = 96)
     {
-        var res = new ImageSource[cells]; IntPtr m = LoadLibraryExW(Path.Combine(Environment.SystemDirectory, "ExplorerFrame.dll"), IntPtr.Zero, 0x22), h = m == IntPtr.Zero ? m : LoadImageW(m, (IntPtr)id, 0, 0, 0, 0x2000);
+        string file = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), @"Windhawk\aerexplorer-hidpi\" + dpi + "\\" + art + ".bmp"); bool own = art != 0 && File.Exists(file);
+        var res = new ImageSource[cells]; IntPtr m = LoadLibraryExW(Path.Combine(Environment.SystemDirectory, "ExplorerFrame.dll"), IntPtr.Zero, 0x22), h = own ? LoadImageFile(IntPtr.Zero, file, 0, 0, 0, 0x2010) : m == IntPtr.Zero ? m : LoadImageW(m, (IntPtr)id, 0, 0, 0, 0x2000);
         if (h != IntPtr.Zero)
         {
             var b = new BitmapInfo(); GetObjectW(h, Marshal.SizeOf(b), ref b);
@@ -228,8 +231,8 @@ class Shell
     // The plate under Back and Forward (with the arrow of the recent pages list), Refresh, the address arrow and the magnifier.
     void Bar()
     {
-        var plate = Native.Strip(589, 4); var icons = Native.Strip(323, 4); var r = B("Recent");
-        F<Image>("RefreshIcon").Source = icons[2]; F<Image>("PlacesIcon").Source = icons[3]; F<Image>("GoIcon").Source = Native.Strip(294, 2)[0];
+        var plate = Native.Strip(589, 4, 280, Dpi); var icons = Native.Strip(Dpi == 192 ? 320 : 323, 4); var r = B("Recent");
+        F<Image>("RefreshIcon").Source = icons[2]; F<Image>("PlacesIcon").Source = icons[3]; F<Image>("GoIcon").Source = Native.Strip(34562, 1)[0];
         Action set = () => F<Image>("NavPlate").Source = plate[!r.IsEnabled ? 0 : r.IsPressed ? 3 : r.IsMouseOver ? 2 : 1];
         r.IsEnabledChanged += delegate { set(); }; r.MouseEnter += delegate { set(); }; r.MouseLeave += delegate { set(); };
         DependencyPropertyDescriptor.FromProperty(System.Windows.Controls.Primitives.ButtonBase.IsPressedProperty, typeof(Button)).AddValueChanged(r, delegate { set(); }); set();
@@ -253,9 +256,10 @@ class Shell
             : p.StartsWith("find:") ? "Search: " + p.Substring(5) : p.StartsWith("store:") ? "Microsoft Store: " + p.Substring(6) : "Get Programs";
     }
 
+    static readonly int Dpi = SystemDpi(); static int SystemDpi() { using (var g = System.Drawing.Graphics.FromHwnd(IntPtr.Zero)) return (int)g.DpiX; }
     void Nav(string n, int part)
     {
-        var b = B(n); var i = (Image)b.Content; var s = new[] { 585, 586, 588, 587 }.Select(x => Native.Strip(x, 2)[part - 1]).ToArray(); // normal, hot, pressed, disabled;
+        var b = B(n); var i = (Image)b.Content; var s = new[] { 577, 578, 581, 579 }.Select(x => Native.Strip(x == 581 ? 588 : x + 8, 2, x, Dpi)[part - 1]).ToArray(); // normal, hot, pressed, disabled;
         Action set = () => i.Source = s[!b.IsEnabled ? 3 : b.IsPressed ? 2 : b.IsMouseOver ? 1 : 0];
         b.IsEnabledChanged += delegate { set(); }; b.MouseEnter += delegate { set(); }; b.MouseLeave += delegate { set(); };
         DependencyPropertyDescriptor.FromProperty(System.Windows.Controls.Primitives.ButtonBase.IsPressedProperty, typeof(Button)).AddValueChanged(b, delegate { set(); }); set();
