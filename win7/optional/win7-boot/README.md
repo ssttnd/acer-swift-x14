@@ -1,0 +1,28 @@
+# Windows 7 boot screen with an AMIBIOS hardware check
+
+`Win7Boot.efi` starts from its own line in the BIOS boot menu and shows:
+
+1. The check screen of an AMIBIOS 8 board of the Windows 7 time. The font, the emblem and most of the messages come from the BIOS of the ASUS P7P55D (version 2003, 2010). The data is that of this computer.
+2. The Windows 7 "Starting Windows" animation.
+3. The usual Windows Boot Manager, unchanged.
+
+Any key skips the screens. What the check really does:
+
+- memory: writes and reads back one place in every 4 KB page of the free memory (not every byte);
+- NVMe drives: asks the drive for its S.M.A.R.T. warnings, wear and temperature;
+- all drives: reads 32 places over the whole disk; nothing is written to them apart from the log;
+- USB: counts the devices the firmware has started.
+
+A problem stops the screen for 15 seconds or until a key is pressed; Windows then starts as usual. The log is `\EFI\Win7Boot\boot.log` on the EFI partition.
+
+"Press any key to skip", "Read test", the figures after "OK" and the bottom line are our own. The animation runs only until the Windows kernel starts; a program cannot draw after that. The firmware's own logo comes before any program and stays.
+
+## Building and installing
+
+```powershell
+.\Make-Assets.ps1 -Rom P7P55D-ASUS-2003.ROM -Frames frames.bin
+.\build.ps1
+.\Install-Win7Boot.ps1          # adds the line last, keeps the order of the others; -Remove takes it away
+```
+
+Secure Boot must be off. The boot settings are saved to `Win7Tools\win7-originals\boot` first. `test.c` runs the same code as a Windows program on a pretend firmware and saves pictures.
