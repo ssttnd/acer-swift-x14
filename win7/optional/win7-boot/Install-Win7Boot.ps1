@@ -1,5 +1,5 @@
-﻿# Puts Win7Boot.efi on the EFI partition and adds it as the LAST line of the BIOS boot menu. Nothing else in the boot settings changes. Run as administrator.
-param([switch]$Remove,[string]$Backup="$env:USERPROFILE\Win7Tools\win7-originals\boot")
+﻿# Puts Win7Boot.efi on the EFI partition and adds it as the LAST line of the BIOS boot menu (-Default: the first, so it starts by itself). Nothing else in the boot settings changes. Run as administrator.
+param([switch]$Remove, [switch]$Default,[string]$Backup="$env:USERPROFILE\Win7Tools\win7-originals\boot")
 $ErrorActionPreference='Stop'; $name='Windows 7 Boot (test)'; $path='\EFI\Win7Boot\Win7Boot.efi'
 if((bcdedit /enum '{bootmgr}' | Out-String) -notmatch 'bootmgfw\.efi'){ throw 'Windows Boot Manager does not look normal, nothing changed' }
 if(-not $Remove -and (Confirm-SecureBootUEFI)){ throw 'Secure Boot is on: this unsigned program would not start' }
@@ -33,5 +33,6 @@ foreach($c in 'bootux','custom:16000067','custom:16000068','custom:1600006a'){ b
 foreach($c in '16000067','16000068','16000069','1600006a'){ bcdedit /deletevalue $boot "custom:$c" 2>&1 | Out-Null }
 $global:LASTEXITCODE=0
 "own Windows entry $own, usual $usual"
+if($Default){ bcdedit /set "{fwbootmgr}" displayorder $mine[0] /addfirst | Out-Null; if($LASTEXITCODE){ throw "could not put the line first" } }
 $after=@(Get-Order); "entry $mine"; "before: $before"; "after:  $after"
 if((@($after | ? { $_ -notin $mine }) -join ' ') -ne (@($before | ? { $_ -notin $mine }) -join ' ')){ Write-Warning 'the order of the other entries changed, compare with the backup' } else { 'the other entries are as before' }

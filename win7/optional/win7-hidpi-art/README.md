@@ -13,6 +13,8 @@
 | `join.cs` | собирает кадры и возвращает цвета исходника |
 | `addscale.cs` | добавляет в `aero.msstyles` четвёртую картинку (200%), остальные не трогает |
 | `logonbmp.cs` | картинки `ConsoleLogonUI.dll` |
+| `authux-spinner.cs` | кружок ожидания на экране входа (`AuthUX.dll`) |
+| `authux-pictures.cs` | значки, рамки и надпись Windows 7 на экране входа: берёт крупные копии из `ConsoleLogonUI.dll`. Рассчитано на 200% |
 | `tree-arrows.cs` | рисует стрелки дерева папок заново: при увеличении в раскрытой появлялась дырка |
 | `logon-preview.cpp` | показывает экран «Logging off...» из `ConsoleLogonUI.dll` без выхода из системы (нужна заглушка `ConsoleLogonHook.dll`) |
 | `theme-pictures.csv` | какие картинки темы увеличены |

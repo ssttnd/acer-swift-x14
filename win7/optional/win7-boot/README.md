@@ -25,6 +25,7 @@ A problem stops the screen for 15 seconds or until a key is pressed; Windows the
 .\Make-Assets.ps1 -Rom P7P55D-ASUS-2003.ROM -Frames <folder with flag0.png ... flag104.png>
 .\build.ps1
 .\Install-Win7Boot.ps1          # adds the line last, keeps the order of the others; -Remove takes it away
+.\Install-Win7Boot.ps1 -Default # the same, but puts the line first: the laptop starts with it
 ```
 
 The line has its own Windows entry, a copy of the usual one. The maker's logo that Windows Boot Manager would draw after the animation is replaced in memory by a small black square (ACPI table BGRT, the way HackBGRT does it), for this one start only. `bootux disabled` does not hide the logo.
