@@ -425,7 +425,13 @@ class Shell
             if (verb == "uninstall") ask = "Are you sure you want to uninstall " + p.Name + " from your computer?";
             else
             {
-                Busy("Getting information about " + p.Name + "..."); string t = await Info(p);
+                Busy("Getting information about " + p.Name + "...");
+                if (verb == "install")
+                {
+                    await LoadInstalled(); Prog had; // the list may still be loading when Install is clicked
+                    if (installed.TryGetValue(p.Id, out had)) { MessageBox.Show(w, p.Name + " is already installed on this computer." + (had.Available == "" ? "" : "\n\nTo get version " + had.Available + ", click Update."), title, MessageBoxButton.OK, MessageBoxImage.Information); return; }
+                }
+                string t = await Info(p);
                 string lic = Field(t, "License"), licUrl = Field(t, "License Url"), from = Field(t, "Installer Url"); Uri u;
                 ask = "Do you want to " + (verb == "install" ? "install " : "update ") + p.Name + "?\n\nPublisher: " + Field(t, "Publisher") + "\nVersion: " + Field(t, "Version") + (Uri.TryCreate(from, UriKind.Absolute, out u) ? "\nDownloaded from: " + u.Host : "")
                     + "\nLicense: " + (lic == "" ? "not stated" : lic) + (licUrl == "" ? "" : "\n" + licUrl) + "\n\nBy clicking Yes, you accept the license terms of this program.";
@@ -437,6 +443,7 @@ class Shell
             string last = "";
             var r = await Winget.Run(verb + " --id " + p.Id + " -e --source " + p.Source + extra, s => { last = s; w.Dispatcher.BeginInvoke((Action)(() => T("DInfo").Text = s)); });
             if (r.Item1 == 0) MessageBox.Show(w, p.Name + (verb == "uninstall" ? " was removed." : verb == "install" ? " was installed." : " was updated."), title, MessageBoxButton.OK, MessageBoxImage.Information);
+            else if (r.Item1 == unchecked((int)0x8A15002B)) MessageBox.Show(w, p.Name + " is already installed and up to date.", title, MessageBoxButton.OK, MessageBoxImage.Information);
             else MessageBox.Show(w, p.Name + " couldn't be " + (verb == "uninstall" ? "removed" : verb == "install" ? "installed" : "updated") + ".\n\n" + last + "\nError code: " + r.Item1.ToString("X8"), title, MessageBoxButton.OK, MessageBoxImage.Error);
         }
         catch (Exception e) { MessageBox.Show(w, e.Message, title, MessageBoxButton.OK, MessageBoxImage.Error); }

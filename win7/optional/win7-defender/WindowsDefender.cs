@@ -406,6 +406,7 @@ class App
         var app = new Application();
         try { app.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/PresentationFramework.Aero, Version=4.0.0.0, Culture=neutral, PublicKeyToken=31bf3856ad364e35;component/themes/aero.normalcolor.xaml", UriKind.Relative) }); } catch { }
         app.DispatcherUnhandledException += (s, e) => { MessageBox.Show(e.Exception.Message, "Windows Defender", MessageBoxButton.OK, MessageBoxImage.Error); e.Handled = true; };
-        app.Run(new App(a).w);
+        var main = new App(a).w; main.SourceInitialized += (s, e) => CleanResize.Attach(main);
+        app.Run(main);
     }
 }
