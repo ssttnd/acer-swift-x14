@@ -13,7 +13,7 @@ typedef struct Gop { void *query, *set; St (*blt)(struct Gop*, Px*, u32 op, u64 
 typedef struct Input { void* reset; St (*read)(struct Input*, u32* key); void* event; } Input;
 typedef struct { u32 id; u8 removable, present, partition, readOnly, cache; u32 block, align; u64 last; } Media;
 typedef struct BlockIo { u64 rev; Media* media; void* reset; St (*read)(struct BlockIo*, u32 id, u64 at, u64 size, void* data); } BlockIo;
-typedef struct File { u64 rev; St (*open)(struct File*, struct File**, const C16*, u64 mode, u64 attr); St (*close)(struct File*); St (*del)(struct File*); void* read; St (*write)(struct File*, u64*, const void*); } File;
+typedef struct File { u64 rev; St (*open)(struct File*, struct File**, const C16*, u64 mode, u64 attr); St (*close)(struct File*); St (*del)(struct File*); St (*read)(struct File*, u64*, void*); St (*write)(struct File*, u64*, const void*); } File;
 typedef struct Fs { u64 rev; St (*open)(struct Fs*, File**); } Fs;
 typedef struct { u32 rev; void *parent, *system, *device; Path* path; void* reserved; u32 optSize; void *options, *base; } Loaded;
 typedef void (*Notify)(void*, void*);
@@ -106,6 +106,14 @@ static void* timer; static u32 ticks;
 static void Tick(void* e, void* c) { (void)c; if (G->mode->info->w != W || G->mode->info->h != H || ++ticks > 300) { B->setTimer(e, 0, 0); return; } Orb(); }
 
 static u64 Tsc(void) { u32 a, d; __asm__ volatile("rdtsc" : "=a"(a), "=d"(d)); return (u64)d << 32 | a; }
+
+// Started from GRUB, there is no id of the settings; the installer has left a copy of it in a file.
+static void Options(void* device, Loaded* child) {
+    static u8 data[1024]; Fs* fs; File *root, *f; u64 n = sizeof data;
+    if (ERR(B->protocol(device, &kFs, (void**)&fs)) || ERR(fs->open(fs, &root))) return;
+    if (!ERR(root->open(root, &f, u"\\EFI\\Win7Boot\\options.bin", 1, 0))) { if (!ERR(f->read(f, &n, data)) && n) { child->options = data; child->optSize = (u32)n; } f->close(f); }
+    root->close(root);
+}
 
 static void SaveLog(void* device) {
     Fs* fs; File *root, *f; u64 n = logLen;
@@ -218,7 +226,7 @@ St efi_main(void* image, Sys* sys) {
     if (ERR(s)) { SaveLog(self->device); return s; }
 
     // our line of the boot menu carries the id of its own boot settings ("BCDOBJECT={...}"): with it Windows starts by them and not by the usual ones
-    Loaded* child; if (!ERR(B->protocol(next, &kLoaded, (void**)&child))) { child->optSize = self->optSize; child->options = self->options; Log("size of the settings id", self->optSize); }
+    Loaded* child; if (!ERR(B->protocol(next, &kLoaded, (void**)&child))) { child->optSize = self->optSize; child->options = self->options; if (!child->optSize) Options(self->device, child); Log("size of the settings id", child->optSize); }
     if (!ERR(B->locate(&kGop, 0, (void**)&G))) {
         W = G->mode->info->w; H = G->mode->info->h; Log("screen", (u64)W << 32 | H); orbSize = 200 * H / 768; side = orbSize > 160 * kx ? orbSize : 160 * kx; kx = ky = H / 480 ? H / 480 : 1;
         if (H >= 480 && !ERR(B->alloc(4, (u64)side * side * 4, (void**)&buf))) {
