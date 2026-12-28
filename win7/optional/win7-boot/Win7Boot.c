@@ -39,7 +39,7 @@ void* memset(void* d, int v, u64 n) { u8* p = d; while (n--) *p++ = (u8)v; retur
 void* memcpy(void* d, const void* s, u64 n) { u8* p = d; const u8* q = s; while (n--) *p++ = *q++; return d; }
 static int Same(const Guid* a, const Guid* b) { const u64 *x = (const u64*)a, *y = (const u64*)b; return x[0] == y[0] && x[1] == y[1]; }
 
-static Sys* S; static Boot* B; static Gop* G; static u32 W, H; static Px* buf; static u32 side; static int skip;
+static Sys* S; static Boot* B; static Gop* G; static u32 W, H; static Px* buf; static u32 side; static int skip, second;
 static char logText[4096]; static u32 logLen;
 
 // ---- text
@@ -118,7 +118,7 @@ static void Options(void* device, Loaded* child) {
 static void SaveLog(void* device) {
     Fs* fs; File *root, *f; u64 n = logLen;
     if (ERR(B->protocol(device, &kFs, (void**)&fs)) || ERR(fs->open(fs, &root))) return;
-    static const C16 name[] = u"\\EFI\\Win7Boot\\boot.log";
+    const C16* name = second ? u"\\EFI\\Win7Boot\\boot2.log" : u"\\EFI\\Win7Boot\\boot.log";
     if (!ERR(root->open(root, &f, name, 3, 0))) f->del(f);
     if (!ERR(root->open(root, &f, name, 0x8000000000000003ull, 0))) { f->write(f, &n, logText); f->close(f); }
     root->close(root);
@@ -215,22 +215,34 @@ static void Check(void) {
     row++; if (bad) { Text(0, row++, "Hardware problem found, see above. Press any key to continue....", kWhite); Wait(15000); } else Wait(900);
 }
 
+// Loads a program of the same EFI partition by its full path.
+static St Program(void* image, void* device, const C16* file, u32 size, void** out) {
+    Path* dir; St s = B->protocol(device, &kPath, (void**)&dir); if (ERR(s)) return s;
+    u64 n = 0; for (Path* p = dir; p->type != 0x7f; p = (Path*)((u8*)p + W16(p->len))) { if (W16(p->len) < 4) return 0x8000000000000002ull; n += W16(p->len); }
+    u8* full; s = B->alloc(2, n + 4 + size + 4, (void**)&full); if (ERR(s)) return s;
+    memcpy(full, dir, n); Path node = {4, 4, {(4 + size) & 255, (4 + size) >> 8}}, end = {0x7f, 0xff, {4, 0}}; memcpy(full + n, &node, 4); memcpy(full + n + 4, file, size); memcpy(full + n + 4 + size, &end, 4);
+    s = B->load(0, image, (Path*)full, 0, 0, out); B->free(full); return s;
+}
+
+// Runs twice. From the BIOS boot menu: the check screen, then GRUB. From GRUB, with the word "animation": the animation, then Windows.
+// Without GRUB it does everything itself.
 St efi_main(void* image, Sys* sys) {
     S = sys; B = sys->boot; Loaded* self; St s = B->protocol(image, &kLoaded, (void**)&self); if (ERR(s)) return s;
+    const C16* word = self->options; second = word && self->optSize >= 4 && word[0] == 'a' && word[1] == 'n';
     // find the way to Windows first: without it there is nothing to show
-    static const C16 file[] = u"\\EFI\\Microsoft\\Boot\\bootmgfw.efi"; Path* dir; s = B->protocol(self->device, &kPath, (void**)&dir); if (ERR(s)) return s;
-    u64 n = 0; for (Path* p = dir; p->type != 0x7f; p = (Path*)((u8*)p + W16(p->len))) { if (W16(p->len) < 4) return 0x8000000000000002ull; n += W16(p->len); }
-    u8* full; s = B->alloc(2, n + 4 + sizeof file + 4, (void**)&full); if (ERR(s)) return s;
-    memcpy(full, dir, n); Path node = {4, 4, {(4 + sizeof file) & 255, (4 + sizeof file) >> 8}}, end = {0x7f, 0xff, {4, 0}}; memcpy(full + n, &node, 4); memcpy(full + n + 4, file, sizeof file); memcpy(full + n + 4 + sizeof file, &end, 4);
-    void* next = 0; s = B->load(0, image, (Path*)full, 0, 0, &next); Log("load Windows Boot Manager", s);
+    static const C16 windows[] = u"\\EFI\\Microsoft\\Boot\\bootmgfw.efi", grub[] = u"\\EFI\\Win7Grub\\grubx64.efi";
+    void *next = 0, *menu = 0; s = Program(image, self->device, windows, sizeof windows, &next); Log("load Windows Boot Manager", s);
     if (ERR(s)) { SaveLog(self->device); return s; }
+    if (!second && ERR(s = Program(image, self->device, grub, sizeof grub, &menu))) { menu = 0; Log("no GRUB", s); }
 
     // our line of the boot menu carries the id of its own boot settings ("BCDOBJECT={...}"): with it Windows starts by them and not by the usual ones
-    Loaded* child; if (!ERR(B->protocol(next, &kLoaded, (void**)&child))) { child->optSize = self->optSize; child->options = self->options; if (!child->optSize) Options(self->device, child); Log("size of the settings id", child->optSize); }
+    Loaded* child; if (!ERR(B->protocol(next, &kLoaded, (void**)&child))) { child->optSize = second ? 0 : self->optSize; child->options = second ? 0 : self->options; if (!child->optSize) Options(self->device, child); Log("size of the settings id", child->optSize); }
     if (!ERR(B->locate(&kGop, 0, (void**)&G))) {
-        W = G->mode->info->w; H = G->mode->info->h; Log("screen", (u64)W << 32 | H); orbSize = 200 * H / 768; side = orbSize > 160 * kx ? orbSize : 160 * kx; kx = ky = H / 480 ? H / 480 : 1;
+        W = G->mode->info->w; H = G->mode->info->h; Log("screen", (u64)W << 32 | H); kx = ky = H / 480 ? H / 480 : 1; orbSize = 200 * H / 768; side = orbSize > 200 * kx ? orbSize : 200 * kx;
         if (H >= 480 && !ERR(B->alloc(4, (u64)side * side * 4, (void**)&buf))) {
-            const Px black = {0, 0, 0, 0}; u32 k; while (!ERR(S->in->read(S->in, &k))) {} Fill(0, 0, W, H, black); Check(); Log("check done, skipped", skip); Fill(0, 0, W, H, black);
+            const Px black = {0, 0, 0, 0}; u32 k; while (!ERR(S->in->read(S->in, &k))) {} Fill(0, 0, W, H, black);
+            if (!second) { Check(); Log("check done, skipped", skip); skip = 0; Fill(0, 0, W, H, black); }
+            if (menu) { SaveLog(self->device); s = B->start(menu, 0, 0); Log("GRUB returned", s); Fill(0, 0, W, H, black); }
             Cover(title, 536, 255); Cover(copyright, 727, 127);
             u64 t = Tsc(); B->stall(10000); u64 perMs = (Tsc() - t) / 10 + 1;
             while (frame < 60 && !skip) { t = Tsc(); Orb(); u64 ms = (Tsc() - t) / perMs; if (ms < 67) Wait(67 - (u32)ms); }

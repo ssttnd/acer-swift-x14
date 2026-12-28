@@ -1,12 +1,8 @@
 # GRUB with a Windows 7 skin
 
-GRUB 2.12 that looks like the text menu "Windows Boot Manager" of Windows 7. It has its own line in the BIOS boot menu and three choices:
+GRUB 2.12 that looks like the text menu "Windows Boot Manager" of Windows 7. `Win7Boot.efi` ("Windows 7 Boot (test)" in the BIOS boot menu) starts it right after the AMIBIOS check screen. The order is: check screen, GRUB, Windows 7 animation, Windows.
 
-- **Windows 7**: the check screen and the animation of `win7-boot`, then Windows by its own boot entry;
-- **Windows 10 (usual start)**: the usual Windows Boot Manager;
-- **BIOS Setup**.
-
-The first choice starts by itself after 10 seconds.
+When Windows is the only system, GRUB shows no menu and goes straight on. When it finds a Linux on the disk, it shows the menu for 10 seconds: Windows 7, Windows 10 (usual start), the systems found, BIOS Setup.
 
 Like any boot loader, GRUB hands over to Windows and cannot draw after that. The maker's logo before GRUB is shown by the firmware.
 

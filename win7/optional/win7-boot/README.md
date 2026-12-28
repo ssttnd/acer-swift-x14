@@ -6,6 +6,8 @@
 2. The Windows 7 "Starting Windows" animation.
 3. The usual Windows Boot Manager, unchanged.
 
+If `win7-grub` is installed, GRUB runs between 1 and 2; without it the program does everything itself. The logs are `boot.log` (check) and `boot2.log` (animation).
+
 Any key skips the screens. What the check really does:
 
 - memory: writes and reads back one place in every 4 KB page of the free memory (not every byte);

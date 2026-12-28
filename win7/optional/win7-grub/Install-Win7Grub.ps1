@@ -1,8 +1,8 @@
-# Installs GRUB with the Windows 7 skin as the LAST line of the BIOS boot menu; the other lines stay as they are. Install win7-boot first.
-# -Grub: the unpacked grub-2.12-for-windows folder from ftp.gnu.org. Run as administrator. -Remove takes the line and the files away.
+# Installs GRUB with the Windows 7 skin. It has no line of its own in the BIOS boot menu: Win7Boot.efi ("Windows 7 Boot (test)") starts it after the check screen.
+# Install win7-boot first.
+# -Grub: the unpacked grub-2.12-for-windows folder from ftp.gnu.org. Run as administrator. -Remove takes the files away.
 param([string]$Grub, [switch]$Remove, [string]$Backup = "$env:USERPROFILE\Win7Tools\win7-originals\boot")
 $ErrorActionPreference = 'Stop'
-$name = 'GRUB Windows 7 skin (test)'
 $path = '\EFI\Win7Grub\grubx64.efi'
 $esp = (Get-Partition | ? { $_.GptType -eq '{c12a7328-f81f-11d2-ba4b-00a0c93ec93b}' } | select -First 1).AccessPaths | ? { $_ -like '\\?\*' } | select -First 1
 if (-not $esp) { throw 'EFI partition not found' }
@@ -59,7 +59,7 @@ if (-not $opt -or -not $id -or -not ([Text.Encoding]::ASCII.GetString($opt) -rep
 $tmp = Join-Path $env:TEMP "win7grub-$PID"
 New-Item -ItemType Directory $tmp | Out-Null
 [IO.File]::WriteAllText("$tmp\early.cfg", "search --no-floppy --file /EFI/Win7Grub/grub.cfg --set=root`nset prefix=(`$root)/EFI/Win7Grub`nconfigfile `$prefix/grub.cfg`n")
-& "$Grub\grub-mkimage.exe" -d "$Grub\x86_64-efi" -O x86_64-efi -p /EFI/Win7Grub -c "$tmp\early.cfg" -o "$tmp\grubx64.efi" part_gpt fat search search_fs_file configfile normal all_video efi_gop gfxterm gfxmenu png chain efifwsetup font echo test boot minicmd ls
+& "$Grub\grub-mkimage.exe" -d "$Grub\x86_64-efi" -O x86_64-efi -p /EFI/Win7Grub -c "$tmp\early.cfg" -o "$tmp\grubx64.efi" part_gpt fat search search_fs_file configfile normal all_video efi_gop gfxterm gfxmenu png chain efifwsetup font echo test boot minicmd ls regexp
 if ($LASTEXITCODE) { throw 'grub-mkimage failed' }
 [IO.Directory]::CreateDirectory("$dir\theme") | Out-Null
 [IO.File]::Copy("$tmp\grubx64.efi", "$dir\grubx64.efi", $true)
@@ -67,14 +67,7 @@ if ($LASTEXITCODE) { throw 'grub-mkimage failed' }
 gci "$PSScriptRoot\theme" -File | % { [IO.File]::Copy($_.FullName, "$dir\theme\$($_.Name)", $true) }
 [IO.File]::WriteAllBytes("$boot\options.bin", $opt)
 
-if (-not $mine) {
-    $n = [regex]::Match((bcdedit /copy '{bootmgr}' /d $name | Out-String), '\{[0-9a-fA-F-]{36}\}').Value
-    if (-not $n) { throw 'could not create the entry' }
-    bcdedit /set $n path $path | Out-Null
-    if ($LASTEXITCODE) { bcdedit /delete $n | Out-Null; throw 'could not set the path' }
-    bcdedit /set '{fwbootmgr}' displayorder $n /addlast | Out-Null
-    $mine = @($n)
-}
+foreach ($i in $mine) { bcdedit /delete $i | Out-Null }   # an earlier version made a line of its own
 $after = @(Get-Order | ? { $_ -notin $mine })
-"entry $mine, settings id $($opt.Length) bytes"
+"GRUB installed, settings id $($opt.Length) bytes"
 "other lines unchanged: $(($before -join ' ') -eq ($after -join ' '))"
