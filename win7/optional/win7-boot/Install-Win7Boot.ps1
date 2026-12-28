@@ -28,6 +28,8 @@ if(-not $own -or $own -eq $usual){
   bcdedit /set $boot default $own | Out-Null; bcdedit /set $boot displayorder $own | Out-Null; bcdedit /set $boot timeout 0 | Out-Null
 }
 bcdedit /set $own bootux disabled | Out-Null; if($LASTEXITCODE){ throw 'could not set bootux' }
+# black screen after our animation: no logo, text, progress or fade, both in our boot manager entry and in our Windows entry
+foreach($e in $boot,$own){ foreach($c in '16000067','16000068','16000069','1600006a'){ bcdedit /set $e "custom:$c" true | Out-Null; if($LASTEXITCODE){ Write-Warning "$e does not take $c" } } }
 "own Windows entry $own, usual $usual"
 $after=@(Get-Order); "entry $mine"; "before: $before"; "after:  $after"
 if((@($after | ? { $_ -notin $mine }) -join ' ') -ne (@($before | ? { $_ -notin $mine }) -join ' ')){ Write-Warning 'the order of the other entries changed, compare with the backup' } else { 'the other entries are as before' }

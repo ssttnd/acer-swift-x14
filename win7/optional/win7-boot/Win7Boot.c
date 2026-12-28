@@ -101,9 +101,6 @@ static void Orb(void) {
     G->blt(G, buf, 2, 0, 0, (W - n) / 2, 290 * H / 768, n, n, 0);
     if (++frame == 105) frame = 60;  // 0-59 once, 60-104 over and over, 15 a second: as in Windows 7
 }
-// Goes on while Windows Boot Manager reads its files, as long as the firmware's timer runs. Stops if somebody changes the screen mode, and after 20 s.
-static void* timer; static u32 ticks;
-static void Tick(void* e, void* c) { (void)c; if (G->mode->info->w != W || G->mode->info->h != H || ++ticks > 300) { B->setTimer(e, 0, 0); return; } Orb(); }
 
 static u64 Tsc(void) { u32 a, d; __asm__ volatile("rdtsc" : "=a"(a), "=d"(d)); return (u64)d << 32 | a; }
 
@@ -215,6 +212,13 @@ static void Check(void) {
     row++; if (bad) { Text(0, row++, "Hardware problem found, see above. Press any key to continue....", kWhite); Wait(15000); } else Wait(900);
 }
 
+// Is there a Linux next to Windows? Only then GRUB and its menu are needed.
+static int Others(void* device) {
+    static const C16* const names[] = {u"\\EFI\\ubuntu\\grubx64.efi", u"\\EFI\\debian\\grubx64.efi", u"\\EFI\\fedora\\grubx64.efi", u"\\EFI\\opensuse\\grubx64.efi", u"\\EFI\\arch\\grubx64.efi", u"\\EFI\\linuxmint\\grubx64.efi", u"\\EFI\\manjaro\\grubx64.efi"};
+    Fs* fs; File *root, *f; int found = 0; if (ERR(B->protocol(device, &kFs, (void**)&fs)) || ERR(fs->open(fs, &root))) return 0;
+    for (int i = 0; i < 7 && !found; i++) if (!ERR(root->open(root, &f, names[i], 1, 0))) { f->close(f); found = 1; }
+    root->close(root); return found;
+}
 // Loads a program of the same EFI partition by its full path.
 static St Program(void* image, void* device, const C16* file, u32 size, void** out) {
     Path* dir; St s = B->protocol(device, &kPath, (void**)&dir); if (ERR(s)) return s;
@@ -233,7 +237,7 @@ St efi_main(void* image, Sys* sys) {
     static const C16 windows[] = u"\\EFI\\Microsoft\\Boot\\bootmgfw.efi", grub[] = u"\\EFI\\Win7Grub\\grubx64.efi";
     void *next = 0, *menu = 0; s = Program(image, self->device, windows, sizeof windows, &next); Log("load Windows Boot Manager", s);
     if (ERR(s)) { SaveLog(self->device); return s; }
-    if (!second && ERR(s = Program(image, self->device, grub, sizeof grub, &menu))) { menu = 0; Log("no GRUB", s); }
+    if (!second && Others(self->device)) { s = Program(image, self->device, grub, sizeof grub, &menu); if (ERR(s)) menu = 0; Log("another system found, load GRUB", s); }
 
     // our line of the boot menu carries the id of its own boot settings ("BCDOBJECT={...}"): with it Windows starts by them and not by the usual ones
     Loaded* child; if (!ERR(B->protocol(next, &kLoaded, (void**)&child))) { child->optSize = second ? 0 : self->optSize; child->options = second ? 0 : self->options; if (!child->optSize) Options(self->device, child); Log("size of the settings id", child->optSize); }
@@ -245,14 +249,13 @@ St efi_main(void* image, Sys* sys) {
             if (menu) { SaveLog(self->device); s = B->start(menu, 0, 0); Log("GRUB returned", s); Fill(0, 0, W, H, black); }
             Cover(title, 536, 255); Cover(copyright, 727, 127);
             u64 t = Tsc(); B->stall(10000); u64 perMs = (Tsc() - t) / 10 + 1;
-            while (frame < 60 && !skip) { t = Tsc(); Orb(); u64 ms = (Tsc() - t) / perMs; if (ms < 67) Wait(67 - (u32)ms); }
-            if (skip) { frame = 60; Orb(); }
+            for (u32 i = 0; i < 60 + 68 && !skip; i++) {  // the flag appears (60 frames) and glows one and a half times (68)
+                t = Tsc(); Orb(); u64 ms = (Tsc() - t) / perMs; if (ms < 67) Wait(67 - (u32)ms); }
             Log("animation frame", frame);
-            s = B->createEvent(0x80000200, 8, Tick, 0, &timer); if (!ERR(s)) s = B->setTimer(timer, 1, 666667); Log("timer", s);
+            Fill(0, 0, W, H, black);  // nothing but black until Windows shows its sign-in screen
         }
     }
     SaveLog(self->device); B->watchdog(300, 0, 0, 0);
     s = B->start(next, 0, 0);  // comes back only if Windows did not start
-    if (timer) { B->setTimer(timer, 0, 0); B->closeEvent(timer); }
     Log("Windows Boot Manager returned", s); SaveLog(self->device); return s;
 }
