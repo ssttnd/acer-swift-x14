@@ -20,7 +20,7 @@
       pixel for pixel.
 
     Nothing from Microsoft is redistributed: everything is built locally.
-    Output: %SystemRoot%\Cursors\Win7HD, scheme "Windows 7 Aero HD" for the current user.
+    Output: %SystemRoot%\Cursors\Win7HD, scheme "Windows 7 Aero HD" for the current user and the sign-in screen.
     Run from an elevated PowerShell (writes under %SystemRoot%\Cursors).
 
 .PARAMETER Win7Source
@@ -54,6 +54,9 @@ $srcCopy    = Join-Path $outDir 'win7-src'
 $backupFile = Join-Path $outDir 'previous-cursor-settings.json'
 $schemeName = 'Windows 7 Aero HD'
 $regCursors = 'HKCU:\Control Panel\Cursors'
+# The sign-in screen runs as SYSTEM and has cursor settings of its own.
+$regSignIn  = 'Registry::HKEY_USERS\.DEFAULT\Control Panel\Cursors'
+$backupSignIn = Join-Path $outDir 'previous-signin-cursor-settings.json'
 
 Add-Type -AssemblyName System.Drawing
 Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
@@ -397,6 +400,13 @@ if ($Restore) {
     foreach ($p in $saved.PSObject.Properties) {
         Set-ItemProperty $regCursors -Name $p.Name -Value $p.Value
     }
+    if (Test-Path $backupSignIn) {
+        $saved = Get-Content $backupSignIn -Raw | ConvertFrom-Json
+        foreach ($p in $saved.PSObject.Properties) {
+            if ($null -eq $p.Value) { Remove-ItemProperty $regSignIn -Name $p.Name -ErrorAction SilentlyContinue }
+            else { Set-ItemProperty $regSignIn -Name $p.Name -Value $p.Value }
+        }
+    }
     [Win7Cursors]::ApplyCursors()
     Write-Host 'Previous cursor settings restored.'
     return
@@ -486,6 +496,20 @@ Set-ItemProperty $regCursors -Name 'Scheme Source' -Value 1 -Type DWord
 $schemesKey = Join-Path $regCursors 'Schemes'
 if (-not (Test-Path $schemesKey)) { New-Item $schemesKey -Force | Out-Null }
 Set-ItemProperty $schemesKey -Name $schemeName -Value ($schemeValues -join ',') -Type ExpandString
+
+# the same cursors on the sign-in screen, seen from the next sign-out or start on
+if (-not (Test-Path $backupSignIn)) {
+    $cur = Get-ItemProperty $regSignIn
+    $save = [ordered]@{ '(default)' = $cur.'(default)'; 'Scheme Source' = $cur.'Scheme Source' }
+    foreach ($r in $roles.Keys) { $save[$r] = $cur.$r }
+    $save | ConvertTo-Json | Set-Content $backupSignIn -Encoding UTF8
+}
+foreach ($r in $roles.Keys) {
+    $f = $roles[$r]
+    Set-ItemProperty $regSignIn -Name $r -Value ($(if ($f) { Join-Path $outDir $f } else { '' }))
+}
+Set-ItemProperty $regSignIn -Name '(default)' -Value $schemeName
+Set-ItemProperty $regSignIn -Name 'Scheme Source' -Value 1 -Type DWord
 
 [Win7Cursors]::ApplyCursors()
 Write-Host "Cursor scheme '$schemeName' applied. Undo: .\Install-Win7CursorsHD.ps1 -Restore"

@@ -27,6 +27,6 @@ A problem stops the screen for 15 seconds or until a key is pressed; Windows the
 .\Install-Win7Boot.ps1          # adds the line last, keeps the order of the others; -Remove takes it away
 ```
 
-The line has its own Windows entry, a copy of the usual one. The maker's logo that Windows Boot Manager would draw after the animation is replaced in memory by a small black square (ACPI table BGRT, the way HackBGRT does it), for this one start only. Do not use `bootux disabled` instead: it made every start 17 seconds longer.
+The line has its own Windows entry, a copy of the usual one. The maker's logo that Windows Boot Manager would draw after the animation is replaced in memory by a small black square (ACPI table BGRT, the way HackBGRT does it), for this one start only. `bootux disabled` does not hide the logo.
 
 Secure Boot must be off. The boot settings are saved to `Win7Tools\win7-originals\boot` first. `test.c` runs the same code as a Windows program on a pretend firmware and saves pictures.

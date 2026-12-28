@@ -27,7 +27,7 @@ if(-not $own -or $own -eq $usual){
   bcdedit /set '{bootmgr}' default $usual | Out-Null; bcdedit /displayorder $own /remove | Out-Null   # no second line in the usual boot menu
   bcdedit /set $boot default $own | Out-Null; bcdedit /set $boot displayorder $own | Out-Null; bcdedit /set $boot timeout 0 | Out-Null
 }
-# "bootux disabled" made Windows stand still for 17 seconds on every start, and the switches for logo, text and fade did not hide the logo: take them back.
+# "bootux disabled" and the switches for logo, text and fade did not hide the logo: take them back.
 # Win7Boot.efi hides the logo itself.
 foreach($c in 'bootux','custom:16000067','custom:16000068','custom:1600006a'){ bcdedit /deletevalue $own $c 2>&1 | Out-Null }
 foreach($c in '16000067','16000068','16000069','1600006a'){ bcdedit /deletevalue $boot "custom:$c" 2>&1 | Out-Null }
