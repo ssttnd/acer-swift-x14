@@ -157,6 +157,18 @@ static class Native
     [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc p, IntPtr l);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr h, StringBuilder s, int n);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr h);
+    [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out Rect r);
+    [DllImport("user32.dll")] public static extern IntPtr SetFocus(IntPtr h);
+    [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr h, uint f);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int MessageBoxW(IntPtr h, string text, string title, uint f);
+    [StructLayout(LayoutKind.Sequential)] public struct CopyData { public IntPtr What; public int Size; public IntPtr Data; }
+    [DllImport("user32.dll")] static extern IntPtr SendMessageTimeoutW(IntPtr h, uint m, IntPtr w, ref CopyData l, uint f, uint ms, out IntPtr r);
+    public static bool SendText(IntPtr h, int what, string s)
+    {
+        IntPtr p = Marshal.StringToHGlobalUni(s), r; try { var c = new CopyData { What = (IntPtr)what, Size = (s.Length + 1) * 2, Data = p }; return SendMessageTimeoutW(h, 0x4A, IntPtr.Zero, ref c, 2, 3000, out r) != IntPtr.Zero && r == (IntPtr)1; } finally { Marshal.FreeHGlobal(p); }
+    }
+    public static string ClassOf(IntPtr h) { var s = new StringBuilder(64); GetClassNameW(h, s, 64); return s.ToString(); }
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out Rect r);
     [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int t, uint flags);
     [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
@@ -181,6 +193,7 @@ class Shell
     readonly DispatcherTimer pick = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
     Dictionary<string, Prog> installed = new Dictionary<string, Prog>(StringComparer.OrdinalIgnoreCase);
     string page = ""; int turn; bool working; string web; Action uAction;
+    readonly IntPtr host; HwndSource inner; // inside a Control Panel window: Explorer's window for the page, and ours in it
 
     static readonly string[,] Popular = {
         {"7-Zip","7zip.7zip"},{"Audacity","Audacity.Audacity"},{"Discord","Discord.Discord"},{"Everything","voidtools.Everything"},{"GIMP","GIMP.GIMP.3"},{"Google Chrome","Google.Chrome"},
@@ -195,8 +208,39 @@ class Shell
 
     const string ControlPanel = "::{26EE0668-A00A-44D7-9371-BEB064C98683}";
 
-    public Shell(string start, bool replace)
+    public bool Working { get { return working; } }
+    public bool Gone { get { return inner == null || inner.IsDisposed; } }
+    public void Reopen(string p) { if (!working) Open(p, false); }
+
+    // The page without the window around it, as a child of Explorer's window.
+    void Embed(string start)
     {
+        w.Tag = host; var root = (Grid)w.Content; w.Content = null; root.Resources = w.Resources;
+        System.Windows.Documents.TextElement.SetFontFamily(root, w.FontFamily); System.Windows.Documents.TextElement.SetFontSize(root, w.FontSize); root.UseLayoutRounding = root.SnapsToDevicePixels = true;
+        Show(F<Grid>("NavRow"), false); root.RowDefinitions[0].Height = new GridLength(0); F<Border>("Body").BorderThickness = new Thickness(0);
+        var box = F<Border>("SearchBox"); F<Grid>("NavRow").Children.Remove(box); box.Width = 207; box.Margin = new Thickness(16, 0, 0, 0); box.BorderBrush = new SolidColorBrush(Color.FromRgb(0xAB, 0xB7, 0xC6)); DockPanel.SetDock(box, Dock.Right); F<DockPanel>("Head").Children.Insert(0, box);
+        Native.Rect r; Native.GetClientRect(host, out r);
+        inner = new HwndSource(new HwndSourceParameters("Win7Programs page", r.R, r.B) { ParentWindow = host, WindowStyle = 0x56000000, PositionX = 0, PositionY = 0 }); // child, visible, clips
+        inner.AddHook((IntPtr h, int m, IntPtr a, IntPtr b, ref bool done) => { if (m == 0x8002) { Native.SetFocus(h); done = true; } return IntPtr.Zero; });
+        inner.Disposed += delegate { turn++; }; inner.RootVisual = root;
+        Native.GetClientRect(host, out r); Native.SetWindowPos(inner.Handle, IntPtr.Zero, 0, 0, r.R, r.B, 0x14);
+        Open(start, false); if (!start.StartsWith("update")) LoadInstalled();
+    }
+    // Asks Explorer to move this same window to another page.
+    void Move(string p) { Native.SendText(host, 2, p); }
+
+    // Message boxes of an embedded page belong to the Explorer window.
+    static class MessageBox
+    {
+        public static MessageBoxResult Show(Window w, string text, string title, MessageBoxButton b, MessageBoxImage i)
+        {
+            return w.Tag is IntPtr ? (MessageBoxResult)Native.MessageBoxW(Native.GetAncestor((IntPtr)w.Tag, 2), text, title, (uint)b | (uint)i | 0x10000) : System.Windows.MessageBox.Show(w, text, title, b, i);
+        }
+    }
+
+    public Shell(string start, bool replace, IntPtr parent = default(IntPtr))
+    {
+        host = parent;
         using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("Main.xaml")) w = (Window)XamlReader.Load(s);
         w.Icon = big; F<Image>("CrumbIcon").Source = small; F<Image>("DIcon").Source = big;
         w.SourceInitialized += delegate { Glass(); };
@@ -216,12 +260,13 @@ class Shell
         On("TGet", () => Go("get")); On("TInstalled", () => Go("installed")); On("TFeatures", () => Launch("optionalfeatures.exe", ""));
         On("TStore", () => { string q = box.Text.Trim(); if (q == "") { MessageBox.Show(w, "Type what you are looking for in the search box, and then click Search the Microsoft Store.", "Get Programs", MessageBoxButton.OK, MessageBoxImage.Information); box.Focus(); } else Go("store:" + q); });
         On("SeeAlso", () => Go(page.StartsWith("update") ? "get" : "update"));
-        On("SeeInstalled", () => InPlace("::{26EE0668-A00A-44D7-9371-BEB064C98683}\\0\\::{d450a8a1-9568-45c7-9c0e-b4f9fb4537bd}"));
+        On("SeeInstalled", () => InPlace("::{26EE0668-A00A-44D7-9371-BEB064C98683}\\8\\::{7b81be6a-ce2b-4676-a29e-eb907a5126c5}\\::{d450a8a1-9568-45c7-9c0e-b4f9fb4537bd}"));
         On("BInstall", () => Change("install")); On("BUninstall", () => Change("uninstall")); On("BUpdate", () => Change("upgrade"));
         On("BWeb", () => { if (web != null) Launch(web, ""); });
         On("UCheck", () => { if (page != "update") Go("update"); else UpdCheck(); }); On("UHistory", () => Go("updatehistory"));
         On("UAction", () => { if (uAction != null) uAction(); });
         w.Closing += (s, e) => { if (working && MessageBox.Show(w, "A program is still being installed or removed. Close this window anyway?", w.Title, MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) e.Cancel = true; };
+        if (host != IntPtr.Zero) { Embed(start); return; }
         w.Loaded += delegate { Open(start, false); if (!start.StartsWith("update")) LoadInstalled(); };
     }
 
@@ -268,6 +313,7 @@ class Shell
     // Opens a Control Panel page where this window is and closes this window, as if it had moved to that page.
     async void InPlace(string path)
     {
+        if (host != IntPtr.Zero) { Move("cp:" + path); return; }
         var known = Native.Folders(); var me = new WindowInteropHelper(w).Handle; bool max = w.WindowState == WindowState.Maximized;
         try { dynamic sh = Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application")); sh.Open("shell:" + path); } catch (Exception e) { MessageBox.Show(w, e.Message, w.Title, MessageBoxButton.OK, MessageBoxImage.Error); return; }
         IntPtr h = IntPtr.Zero;
@@ -308,7 +354,7 @@ class Shell
         Native.SetWindowThemeAttribute(src.Handle, 1, ref o, 8);
     }
 
-    void Go(string p) { if (p == page) { Open(p, false); return; } past.Add(page); future.Clear(); Open(p, false); }
+    void Go(string p) { if (p == page) { Open(p, false); return; } if (host != IntPtr.Zero) { Move(p); return; } past.Add(page); future.Clear(); Open(p, false); }
     void DoSearch() { string q = F<TextBox>("Search").Text.Trim(); Go(q == "" ? "get" : (page.StartsWith("store:") ? "store:" : "find:") + q); }
 
     async void Open(string p, bool quiet)
@@ -459,7 +505,7 @@ class Shell
         th.SetApartmentState(ApartmentState.STA); th.Start(); return t.Task;
     }
     static dynamic Com(string id) { return Activator.CreateInstance(Type.GetTypeFromProgID(id)); }
-    static bool Admin { get { return new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator); } }
+    public static bool Admin { get { return new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator); } }
 
     void Box(string kind, string title, string text, string button, Action a, bool? busy = null)
     {
@@ -520,8 +566,8 @@ class Shell
         {
             var ids = l.Where(x => x.On).Select(x => x.Id).ToArray();
             if (ids.Length == 0) { MessageBox.Show(w, "Select at least one update.", w.Title, MessageBoxButton.OK, MessageBoxImage.Information); return; }
-            if (Admin) { Go("updateinstall:" + string.Join(",", ids)); return; }
-            try { Process.Start(new ProcessStartInfo(Assembly.GetExecutingAssembly().Location, "/updateinstall " + string.Join(",", ids)) { UseShellExecute = true, Verb = "runas" }); w.Close(); } catch (Win32Exception) { }
+            if (Admin && host == IntPtr.Zero) { Go("updateinstall:" + string.Join(",", ids)); return; }
+            try { Process.Start(new ProcessStartInfo(Assembly.GetExecutingAssembly().Location, "/updateinstall " + string.Join(",", ids)) { UseShellExecute = true, Verb = "runas" }); if (host == IntPtr.Zero) w.Close(); } catch (Win32Exception) { }
         });
     }
 
@@ -598,6 +644,39 @@ static class Program
         return m.Success ? "store:" + Uri.UnescapeDataString(m.Groups[1].Value.Replace('+', ' ')) : "get";
     }
 
+    const string Pages = "::{26EE0668-A00A-44D7-9371-BEB064C98683}\\0\\::", Update = "{36eef7db-88ad-4e81-ad49-0e313f0c35f8}", Programs = "{6B0B2F0E-5F0C-4C57-9A3D-417E6D2C90B7}";
+    // Opens the page in a Control Panel window when ShellPages.dll is registered.
+    static bool InExplorer(string p)
+    {
+        if (p.StartsWith("updateinstall:")) return false;
+        using (var k = Registry.ClassesRoot.OpenSubKey("CLSID\\" + Programs + "\\InProcServer32")) if (k == null) return false;
+        try { dynamic sh = Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application")); sh.Open("shell:" + Pages + (p.StartsWith("update") ? Update : Programs) + (p == "get" || p == "update" ? "" : "\\" + p)); return true; } catch (Exception) { return false; }
+    }
+
+    // One process draws all the embedded pages; it ends ten minutes after the last one is closed.
+    static readonly Dictionary<IntPtr, Shell> views = new Dictionary<IntPtr, Shell>(); static HwndSource server;
+    static void View(string s)
+    {
+        int i = s.IndexOf('|'); long n; if (i < 1 || !long.TryParse(s.Substring(0, i), out n)) return;
+        var h = (IntPtr)n; string p = s.Substring(i + 1); if (Native.ClassOf(h) != "Win7ProgramsView" || !Regex.IsMatch(p, @"^(get|installed|update|updatehistory|(find|store):[^\p{Cc}]{0,300})$")) return;
+        foreach (var x in views.Where(x => x.Value.Gone && !x.Value.Working).Select(x => x.Key).ToList()) views.Remove(x);
+        Shell old; if (views.TryGetValue(h, out old) && !old.Gone) old.Reopen(p); else views[h] = new Shell(p, false, h);
+    }
+    static void Serve(Application app, string first)
+    {
+        app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+        server = new HwndSource(new HwndSourceParameters(Shell.Admin ? "Win7ProgramsServer admin" : "Win7ProgramsServer", 0, 0) { ParentWindow = (IntPtr)(-3), WindowStyle = 0 });
+        server.AddHook((IntPtr h, int m, IntPtr a, IntPtr b, ref bool done) =>
+        {
+            if (m != 0x4A) return IntPtr.Zero; done = true; var c = (Native.CopyData)Marshal.PtrToStructure(b, typeof(Native.CopyData));
+            if (c.What != (IntPtr)1 || c.Size < 4 || c.Size > 2000 || (c.Size & 1) != 0) return IntPtr.Zero;
+            string s = Marshal.PtrToStringUni(c.Data, c.Size / 2 - 1); app.Dispatcher.BeginInvoke((Action)(() => View(s))); return (IntPtr)1;
+        });
+        int idle = 0; var t = new DispatcherTimer { Interval = TimeSpan.FromMinutes(1) };
+        t.Tick += delegate { idle = views.Values.Any(x => !x.Gone || x.Working) ? 0 : idle + 1; if (idle >= 10) app.Shutdown(); }; t.Start();
+        app.Dispatcher.BeginInvoke((Action)(() => View(first)));
+    }
+
     [STAThread]
     static void Main(string[] a)
     {
@@ -610,9 +689,12 @@ static class Program
             else if (a[0] == "/updateinstall" && a.Length > 1) start = "updateinstall:" + a[1];
             else if (a[0].StartsWith("ms-windows-store:", StringComparison.OrdinalIgnoreCase)) start = FromLink(a[0]);
         }
+        string embed = null; if (a.Length == 2 && a[0] == "/host" && Regex.IsMatch(a[1], "^([0-9a-f]{4}){3,1000}$")) embed = new string(Enumerable.Range(0, a[1].Length / 4).Select(i => (char)Convert.ToInt32(a[1].Substring(i * 4, 4), 16)).ToArray());
+        if (embed == null && !a.Contains("/window") && InExplorer(start)) return;
         var app = new Application();
         try { app.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/PresentationFramework.Aero, Version=4.0.0.0, Culture=neutral, PublicKeyToken=31bf3856ad364e35;component/themes/aero.normalcolor.xaml", UriKind.Relative) }); } catch { }
         app.DispatcherUnhandledException += (s, e) => { MessageBox.Show(e.Exception.Message, "Get Programs", MessageBoxButton.OK, MessageBoxImage.Error); e.Handled = true; };
+        if (embed != null) { Serve(app, embed); app.Run(); return; }
         app.Run(new Shell(start, a.Contains("/replace")).Window);
     }
 }

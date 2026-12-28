@@ -11,8 +11,10 @@ program from the network») из Панели управления Windows 7, с
   Родная страница из сборки (`wucltux.dll` 7.3) на Windows 10 пишет «service is not running»:
   она обращается к внутреннему интерфейсу службы, который здесь не отвечает.
 
-Панель сверху собрана из картинок самого Проводника (`ExplorerFrame.dll`). Control Panel
-открывается на месте окна программы, и обратно тоже: ключ `/replace` занимает место окна Панели управления.
+Обе страницы открываются прямо в окне Панели управления: `ShellPages.dll` добавляет их в Проводник как
+обычные разделы (адресная строка, «Назад», «Вперёд»), а содержимое рисует `Win7Programs.exe` в дочернем окне.
+Get Programs лежит в Control Panel > Programs. Для сборки DLL нужен компилятор из Windhawk; без него
+программа открывается в своём окне. Установка обновлений идёт в отдельном окне с правами администратора.
 
 Нужен `winget` (App Installer). На LTSC ставится из выпуска на github.com/microsoft/winget-cli
 вместе с `DesktopAppInstaller_Dependencies.zip`.
@@ -22,9 +24,9 @@ program from the network») из Панели управления Windows 7, с
 ```
 
 Ставит exe в `C:\Program Files\Win7Programs` (один запрос UAC), добавляет ярлыки в «Пуск», открывает у
-себя ссылки `ms-windows-store:` и пункт Windows Update Панели управления (для текущего пользователя).
+себя ссылки `ms-windows-store:` и пункт Windows Update Панели управления.
 Удаление: `-Uninstall`.
 
-Ключи: `/update`, `/installed`, `/search <текст>`.
+Ключи: `/window` (в своём окне), `/update`, `/installed`, `/search <текст>`.
 
 Не проверено вживую: установка и удаление программ, установка обновлений.
