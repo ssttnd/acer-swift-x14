@@ -21,3 +21,9 @@
 Установщик подключает родную страницу семёрки: Control Panel → Hardware and Sound → Biometric Devices (`control /name Microsoft.BiometricDevices`).
 Ссылка «Manage your fingerprint data» открывает мастер: страница берёт его путь из `HKLM\Software\Microsoft\Windows\CurrentVersion\Control Panel\WinBio\FMA`, значение `Commandline`.
 Не подключён помощник с правами администратора, поэтому «Save Changes» на странице настроек работать не должна. При первом переходе к мастеру семёрка один раз показывает страницу «Welcome to Biometric Devices».
+
+## Надписи на экране входа
+
+`Install-LogonText.ps1` меняет надписи десятки про отпечаток на слова семёрки: «Scan an enrolled finger on the fingerprint reader to log on.» вместо «To sign in, scan your finger…».
+Тексты взяты из `biocredprov.dll.mui` 6.1.7600 (английский языковой пакет KB2483139). Файл остаётся от этой Windows, меняются только строки с теми же номерами. Строки про PIN и «Hello» в семёрке не было, они прежние.
+Нужен `win7-restore`: он ставит файл и возвращает его после обновлений. Обратно: `-Undo`.
