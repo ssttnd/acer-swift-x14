@@ -15,3 +15,9 @@
 
 `Install-Biometrics.ps1` от администратора, при первой установке с `-Cpl <путь к biocpl-en.dll>`. Удаление: `-Uninstall`.
 Посмотреть страницы без датчика: `FingerprintWizard.exe /demo 0` (0 выбор пальца, 1 запись, 2 пароль, 3 готово).
+
+## Страница в панели управления
+
+Установщик подключает родную страницу семёрки: Control Panel → Hardware and Sound → Biometric Devices (`control /name Microsoft.BiometricDevices`).
+Ссылка «Manage your fingerprint data» открывает мастер: страница берёт его путь из `HKLM\Software\Microsoft\Windows\CurrentVersion\Control Panel\WinBio\FMA`, значение `Commandline`.
+Не подключён помощник с правами администратора, поэтому «Save Changes» на странице настроек работать не должна. При первом переходе к мастеру семёрка один раз показывает страницу «Welcome to Biometric Devices».
