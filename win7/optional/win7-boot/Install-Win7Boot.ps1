@@ -11,7 +11,7 @@ function Get-Mine{ $id=$null; foreach($l in (bcdedit /enum firmware)){ if($l -ma
 New-Item -ItemType Directory -Force $Backup | Out-Null; $stamp=Get-Date -Format yyyyMMdd-HHmmss
 bcdedit /export "$Backup\BCD-$stamp" | Out-Null; if($LASTEXITCODE){ throw 'backup failed' }; bcdedit /enum all | Out-File "$Backup\entries-$stamp.txt" -Encoding utf8
 $before=@(Get-Order); $mine=@(Get-Mine)
-if($Remove){ foreach($i in $mine){ $own=[regex]::Match((bcdedit /enum $i /v | Out-String),'(?m)^default\s+(\{.+?\})').Groups[1].Value; if($own -and (bcdedit /enum $own | Out-String) -match 'Windows 7 boot screen'){ bcdedit /delete $own | Out-Null }; bcdedit /delete $i | Out-Null }; if([IO.Directory]::Exists($dir)){ [IO.Directory]::Delete($dir,$true) }; 'removed'; return }
+if($Remove){ if([IO.File]::Exists("$dir\copies.txt")){ foreach($c in [IO.File]::ReadAllLines("$dir\copies.txt")){ if($c -match '^\\EFI\\'){ [IO.File]::Delete("$esp$($c.TrimStart('\'))") } } }; foreach($i in $mine){ $own=[regex]::Match((bcdedit /enum $i /v | Out-String),'(?m)^default\s+(\{.+?\})').Groups[1].Value; if($own -and (bcdedit /enum $own | Out-String) -match 'Windows 7 boot screen'){ bcdedit /delete $own | Out-Null }; bcdedit /delete $i | Out-Null }; if([IO.Directory]::Exists($dir)){ [IO.Directory]::Delete($dir,$true) }; 'removed'; return }
 [IO.Directory]::CreateDirectory($dir) | Out-Null; [IO.File]::Copy("$PSScriptRoot\Win7Boot.efi","$dir\Win7Boot.efi",$true)
 if(-not $mine){
   $id=[regex]::Match((bcdedit /copy '{bootmgr}' /d $name | Out-String),'\{[0-9a-fA-F-]{36}\}').Value; if(-not $id){ throw 'could not create the entry' }
@@ -33,6 +33,15 @@ foreach($c in 'bootux','custom:16000067','custom:16000068','custom:1600006a'){ b
 foreach($c in '16000067','16000068','16000069','1600006a'){ bcdedit /deletevalue $boot "custom:$c" 2>&1 | Out-Null }
 $global:LASTEXITCODE=0
 "own Windows entry $own, usual $usual"
-if($Default){ bcdedit /set "{fwbootmgr}" displayorder $mine[0] /addfirst | Out-Null; if($LASTEXITCODE){ throw "could not put the line first" } }
+if($Default){
+  # This Acer puts its own order back at every shutdown. If the first line of that order points to a file that is gone, our program takes the place of the file; the order is not touched.
+  $first=$before | ? { $_ -notin $mine } | select -First 1; $text=bcdedit /enum $first | Out-String
+  $file=[regex]::Match($text,'(?m)^path\s+(\\EFI\\\S+\.efi)').Groups[1].Value; $title=[regex]::Match($text,'(?m)^description\s+(.+?)\s*$').Groups[1].Value
+  $list="$dir\copies.txt"; $known=@(if([IO.File]::Exists($list)){ [IO.File]::ReadAllLines($list) })
+  if($first -ne '{bootmgr}' -and $file -and ($file -in $known -or -not [IO.File]::Exists("$esp$($file.TrimStart('\'))"))){
+    $to="$esp$($file.TrimStart('\'))"; [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($to)) | Out-Null; [IO.File]::Copy("$PSScriptRoot\Win7Boot.efi",$to,$true)
+    if($file -notin $known){ [IO.File]::AppendAllText($list,"$file`r`n") }; "starts through the first line `"$title`" ($file)"
+  } else { bcdedit /set '{fwbootmgr}' displayorder $mine[0] /addfirst | Out-Null; if($LASTEXITCODE){ throw 'could not put the line first' } }
+}
 $after=@(Get-Order); "entry $mine"; "before: $before"; "after:  $after"
 if((@($after | ? { $_ -notin $mine }) -join ' ') -ne (@($before | ? { $_ -notin $mine }) -join ' ')){ Write-Warning 'the order of the other entries changed, compare with the backup' } else { 'the other entries are as before' }
